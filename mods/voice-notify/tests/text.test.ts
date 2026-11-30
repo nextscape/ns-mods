@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { DEFAULT_CONFIG } from '../hooks/config'
-import { cleanSummary, clearSpeech, convertReading, pickSentence, stopCase } from '../hooks/text'
+import { cleanSummary, clearSpeech, closeGaps, convertAlone, convertReading, pickSentence, speechText, stopCase } from '../hooks/text'
 
 // The shipped readings and sentence limits.
 const READING = DEFAULT_CONFIG.speech
@@ -118,6 +118,102 @@ describe('text', () => {
       ['', ''],
     ]
     for (const [text, want] of cases) expect([text, convertReading(text, READING)]).toEqual([text, want])
+  })
+
+  // What the engine says for each, checked against ENGINE 0.25.2: 未達 is
+  // ひつじたち, 3件 is さんげん; the replacements are みたつ and さんけん.
+  test('convertReading: the shipped readings of words the engine misreads', () => {
+    const cases: Array<[string, string]> = [
+      ['目標は未達です。', '目標はみたつです。'],
+      // A Japanese word is replaced with a Latin word right before it too.
+      ['KPI未達のままです。', 'KPIみたつのままです。'],
+      // 未達成 is read right as it is: 未達 inside it must not become みたつ成.
+      ['未達成の項目があります。', 'みたっせいの項目があります。'],
+      ['テストが3件失敗しています。', 'テストがさんけん失敗しています。'],
+      // The 3 of a longer number is not the word 3件.
+      ['13件あります。', '13件あります。'],
+      ['v3件', 'v3件'],
+      // を行って is いって to the engine (を行った it reads right); に行って and へ行って are いって.
+      ['見直しを行ってください。', '見直しをおこなってください。'],
+      ['次の画面へ行ってください。', '次の画面へ行ってください。'],
+    ]
+    for (const [text, want] of cases) expect([text, convertReading(text, READING)]).toEqual([text, want])
+  })
+
+  // What the engine says, checked against ENGINE 0.25.2: 行 alone is くだり
+  // (該当行 is がいとうゆき, 行数 is くだりすう), 値 is ね, 空 is そら, 語 is
+  // かたり, 節 is ふし. With the kanji in kana it reads each right.
+  test('convertAlone: a word that stands alone takes its reading', () => {
+    const cases: Array<[string, string]> = [
+      ['この行は不要です。', 'このぎょうは不要です。'],
+      ['ステータス行に出します。', 'ステータスぎょうに出します。'],
+      ['末尾の行。', '末尾のぎょう。'],
+      ['行', 'ぎょう'],
+      ['どの行か分かりません。', 'どのぎょうか分かりません。'],
+      ['値は10です。', 'あたいは10です。'],
+      ['その値より大きいです。', 'そのあたいより大きいです。'],
+      ['空の配列を返します。', 'からの配列を返します。'],
+      ['中身を空にしました。', '中身をからにしました。'],
+      ['同意の語だけです。', '同意のごだけです。'],
+      ['この節を書き直しました。', 'このせつを書き直しました。'],
+      ['行しかありません。', 'ぎょうしかありません。'],
+      ['行そのものを開きます。', 'ぎょうそのものを開きます。'],
+      ['値なら通ります。', 'あたいなら通ります。'],
+      // A compound in the dictionary is taken whole, its other kanji kept.
+      ['該当行を消しました。', '該当ぎょうを消しました。'],
+      ['行数が多いです。', 'ぎょう数が多いです。'],
+      ['各節を直しました。', '各せつを直しました。'],
+      ['空配列を返します。', 'から配列を返します。'],
+    ]
+    for (const [text, want] of cases) expect([text, convertAlone(text, READING.aloneReadings)]).toEqual([text, want])
+  })
+
+  test('convertAlone: inside another word, or as the stem of a verb, it is left as it is', () => {
+    const same = [
+      // Verbs: 行う, 行く, 空く, 値する, 語る.
+      '修正を行いました。', '確認を行って、直しました。', '行かないでください。', '行こうと思います。', '行なわれます。', '空いています。', '空かなければ鳴らします。', '検討に値します。', '経緯を語ります。',
+      // A kanji before or after makes another word, which the engine knows.
+      '実行は成功しました。', '実行数を数えます。', '空行を消しました。', '数値を返します。', '値段です。', '単語の一覧です。', '季節の変わり目です。', '安全行動です。',
+      // After a digit it is a counter, read right as it is.
+      '3行を直しました。', '１語にします。',
+      // Words that end in the kanji after hiragana, which the engine knows (もどりち, しきいち).
+      '戻り値を返します。', '返り値を確かめました。', 'しきい値を下げました。',
+      '',
+    ]
+    for (const text of same) expect([text, convertAlone(text, READING.aloneReadings)]).toEqual([text, text])
+  })
+
+  test('convertAlone: a word given an empty reading is left as it is; the longest word wins', () => {
+    expect(convertAlone('空の行は', { 行: 'ぎょう', 空: '' })).toBe('空のぎょうは')
+    expect(convertAlone('行数は', { 行: 'ぎょう', 行数: 'ぎょう数' })).toBe('ぎょう数は')
+    expect(convertAlone('行は', {})).toBe('行は')
+    // A word whose reading is itself keeps a shorter one from matching inside it.
+    expect(convertAlone('関数の戻り値は空です。', READING.aloneReadings)).toBe('関数の戻り値はからです。')
+  })
+
+  // The engine pauses at a space ("main に push 済み" is メイン、に、プッシュ、
+  // 済み), and reads 分 after "2 " as わけ.
+  test('closeGaps: a space between a Japanese character and a half-width one goes', () => {
+    const cases: Array<[string, string]> = [
+      ['main に push 済みです。', 'mainにpush済みです。'],
+      ['2 分以内に終わります。', '2分以内に終わります。'],
+      ['100%  です。', '100%です。'],
+      // Between two half-width words the space keeps them apart.
+      ['Claude Code の版です。', 'Claude Codeの版です。'],
+      ['Task 7 で直しました。', 'Task 7で直しました。'],
+      // Between two Japanese words it is a pause somebody meant (a heading and its text).
+      ['結果 テストは通りました。', '結果 テストは通りました。'],
+      ['', ''],
+    ]
+    for (const [text, want] of cases) expect([text, closeGaps(text)]).toEqual([text, want])
+  })
+
+  test('speechText: no space stays around a word the readings turn into kana', () => {
+    expect(speechText('npm test も PASS です。未達は 3件です。', READING)).toBe('エヌピーエムtestもパスです。みたつはさんけんです。')
+  })
+
+  test('speechText: the words that stand alone are read after the spaces go', () => {
+    expect(speechText('README の行を 3件直しました。', READING)).toBe('リードミーのぎょうをさんけん直しました。')
   })
 
   test('clearSpeech drops markdown marks; cleanSummary drops a lead-in and keeps the first line', () => {

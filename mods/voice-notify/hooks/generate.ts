@@ -8,7 +8,7 @@ import { context, removeFiles, writeLog } from './io'
 import { jobsStamp, phraseBusy, phraseJobs } from './phrases'
 import type { PhraseJob, PhraseState } from './phrases'
 import type { Ctx, Runtime } from './runtime'
-import { convertReading } from './text'
+import { speechText } from './text'
 import { synthParams } from './voicevox'
 
 const progressPath = (root: string) => `${root}/state/phrases-progress`
@@ -88,7 +88,7 @@ export async function generatePhrases($: EngineInterface, ctx: Ctx, force: boole
       else {
         // phraseJobs names only the voices in use, each one in `speakers`.
         const voice = { name: job.speaker, id: ctx.cfg.speakers[job.speaker]!.id }
-        const r = await synthesize($, synthParams(ctx.cfg, voice, ctx.root, ctx.os), convertReading(job.text, ctx.cfg.speech), job.path)
+        const r = await synthesize($, synthParams(ctx.cfg, voice, ctx.root, ctx.os), speechText(job.text, ctx.cfg.speech), job.path)
         if ('error' in r) failed++
         else made++
       }

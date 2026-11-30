@@ -47,6 +47,14 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
+      # 使い捨ての名前のタスクとショートカットで試す（登録し、読み直し、外す）。
+      - name: Check the Windows install script (task and status)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & mods/voice-notify/tests/windows/test-install.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Check the POSIX play script (syntax and lock)
         if: runner.os != 'Windows'
         run: |

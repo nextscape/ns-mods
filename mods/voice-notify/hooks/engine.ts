@@ -10,7 +10,7 @@ import { moveFile, removeFiles, run } from './io'
 import { slashPath } from './os'
 import type { Os } from './os'
 import type { Ctx } from './runtime'
-import { convertReading } from './text'
+import { speechText } from './text'
 import {
   SYNTH_TIMEOUT_MS,
   audioQueryUrl,
@@ -73,7 +73,7 @@ export async function synthesize($: EngineInterface, p: SynthParams, text: strin
 }
 
 export async function synthFor($: EngineInterface, ctx: Ctx, role: Role, text: string): Promise<Synth> {
-  return synthesize($, synthParams(ctx.cfg, voiceFor(ctx.cfg, role), ctx.root, ctx.os), convertReading(text, ctx.cfg.speech))
+  return synthesize($, synthParams(ctx.cfg, voiceFor(ctx.cfg, role), ctx.root, ctx.os), speechText(text, ctx.cfg.speech))
 }
 
 export async function pruneCache($: EngineInterface, ctx: Ctx): Promise<void> {

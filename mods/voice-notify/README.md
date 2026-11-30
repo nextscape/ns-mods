@@ -106,6 +106,9 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 - 裏の作業を残したまま次の依頼を出すと、その作業はそれ以降は数えません（開発サーバーのように動かし続けるコマンドで、以後のターンがすべて途中経過にならないように）。その依頼のターンで新しく始めた裏の作業は数えます。通知や起床予約で始まったターンは、前から残っている作業も数えます。
 - サブエージェントが動いている間の途中経過は、最終報告と声を分け、短く読みます。8秒以内に続いた途中経過は読みません（`subagent.debounceSeconds`）。
 - 要約が使えないとき（無効、失敗、時間切れ）は、応答の本文から1文を選んで読みます。コードブロック・表・URL は読みません。
+- 読む文は、ENGINE に渡す前に、`speech.readings` の語を読みに置き換え、日本語の文字と半角の文字の間の空白を詰めます（ENGINE は空白で間を置くので、「main に push 済み」が細切れになるため）。辞書の語は、書いた順に置き換えます。英数字で始まる・終わる語は、その側に英数字が続くときは置き換えません（`PREFIX` の中の `FIX`、`13件` の中の `3件`）。
+- 漢字1文字の語の読み違い（「行」を「くだり」、「値」を「ね」、「空」を「そら」など）は、`speech.readings` では直せません（「実行」「値段」「空気」まで置き換わるため）。`speech.aloneReadings` の語は、単独で使われているときだけ置き換えます。単独とは、前が漢字でも数字でもなく（「実行」「3行」は置き換えない）、後ろが文の終わり・漢字でもひらがなでもない文字・助詞（は・を・の・に・が・で・と・も・や・へ・だ・か・まで・より・ごと・だけ・など・から・しか・さえ・すら・こそ・ほど・なら・ずつ・そのもの）のときです（「行う」「空いて」「値する」は置き換えない）。長い語を先に見ます。読みを語そのものにした語（既定の `戻り値`・`返り値`・`しきい値`）は、その中の短い語（`値`）を置き換えないための印です。複合語は、読み違える漢字だけをひらがなにすると、ENGINE が残りを正しく読みます（`先頭行`→`先頭ぎょう`）。
+- 既定の `節`→`せつ` は、「思い当たる節がある」の「ふし」も「せつ」と読みます。困るときは `"節": ""` で止めてください。
 - ENGINE が応答しないときは、黙らずに短い定型フレーズだけを鳴らします。
 - 入力待ちは、サブエージェントが動いている間と、メインが作業中の間は読みません。
 - `/compact` の最中のターンと、利用者が中断したターンは読みません。
@@ -129,7 +132,8 @@ JSON を書き間違えると通知が止まります。`/voice-notify doctor` �
 | 要約の長さ・待ち時間 | `speech.summaryMaxChars` / `speech.interimMaxChars` / `speech.summaryTimeoutSec` |
 | 要約しない短い応答 | `speech.summaryMinChars`（既定80文字。これより短い応答はそのまま読む） |
 | 本文を読まない短いターン | `speech.briefMaxSeconds`（既定30秒） |
-| 英単語の読み | `speech.readings`（辞書）・`speech.lowercaseMinLength`・`speech.keepUppercase`（変えたら `/voice-notify setup force`） |
+| 語の読み | `speech.readings`（辞書。英単語のほか、ENGINE が読み違える日本語の語も書ける。既定に `未達`→`みたつ`、`3件`→`さんけん`、`を行って`→`をおこなって` がある）・`speech.lowercaseMinLength`・`speech.keepUppercase`（定型フレーズの文言に当たる語を変えたら `/voice-notify setup force`） |
+| 単独のときだけ読み違える語の読み | `speech.aloneReadings`（辞書。既定に `行`→`ぎょう`、`値`→`あたい`、`空`→`から`、`語`→`ご`、`節`→`せつ` と、`行数`→`ぎょう数`、`該当行`→`該当ぎょう` などがある。既定の語をやめるときは、読みを空文字 `""` にする） |
 | マイク使用中に黙る | `mute.whenMicInUse`（Windows だけ） |
 | サブエージェントの途中経過の間隔 | `subagent.debounceSeconds`（既定8秒） |
 | 許可待ちで読むツール名 | `notification.toolLabels` |
@@ -170,7 +174,7 @@ Claude Code（CLI）
 - 再生は OS ごとの小さなスクリプト（`scripts/windows/play.ps1`・`scripts/posix/play.sh`）が行い、別のセッションの音と重ならないよう1つずつ鳴らします。
 - マイク使用中の判定は、Windows のプライバシー設定の記録（レジストリの `CapabilityAccessManager\ConsentStore\microphone`）で行います。会議アプリに限らず、マイクを使っているアプリがあれば黙ります。
 - ホットキーは、スタートメニューに置くショートカット（`voice-notify ミュート切替.lnk`）のショートカットキーです。常駐プロセスはありません。押すたびに PowerShell が起動するので、切り替わるまで1秒ほどかかります。ほかのアプリと同じキーだと、どちらかが効きません。
-- Windows のタスクとホットキーは、setup がホームの `bin/` にコピーしたスクリプトを呼びます。プラグインを更新して場所が変わっても動きます。`doctor` は、`bin/` のスクリプトが今の版と違えば、setup のやり直しを案内します。
+- Windows のタスクとホットキーは、setup がホームの `bin/` にコピーしたスクリプトを呼びます。プラグインを更新して場所が変わっても動きます。`doctor` は、`bin/` のスクリプトが今の版と違うときと、タスクが `bin/start-engine.ps1` を呼んでいない（またはそのファイルが無い）ときに、setup のやり直しを案内します。
 
 ## ファイルの置き場所
 
@@ -208,6 +212,7 @@ Claude Code（CLI）
 claude plugin test     mods/voice-notify          # tests/*.test.ts
 claude plugin validate mods/voice-notify          # ロード時の検査
 npx -y -p typescript tsc -p mods/voice-notify --noEmit   # 型（tsconfig.json は mod を読み込むとエンジンが置く）
+pwsh mods/voice-notify/tests/windows/test-install.ps1    # Windows のタスクの登録と診断（使い捨ての名前のタスクで試す）
 ```
 
 - ファイル構成：`$` に触れない純粋関数（`config`・`decide`・`text`・`phrases`・`voicevox`・`os`・`player`・`setup`・`autostart`・`store`・`gate`）は直接テストします。`$` を使う側（`io`・`engine`・`speak`・`events`・`generate`・`commands`）は、`tests/world.ts` の偽環境でイベントやコマンドを起こしてテストします。

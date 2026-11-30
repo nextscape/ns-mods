@@ -31,14 +31,22 @@ describe('phrases', () => {
     for (const j of phraseJobs(PHRASE_CFG, ROOT)) expect(j.path).toMatch(/\/phrases\/[^/]+\/.+\/\d{2}\.wav$/)
   })
 
-  test('jobsStamp changes with the text, the voice, the readings and the lead silence', () => {
+  test('jobsStamp changes with the text, the voice and the lead silence', () => {
     const jobs = phraseJobs(PHRASE_CFG, ROOT)
     const a = jobsStamp(jobs, PHRASE_CFG)
     expect(jobsStamp(jobs, PHRASE_CFG)).toBe(a)
     expect(jobsStamp(jobs, { ...PHRASE_CFG, speedScale: 1.1 })).not.toBe(a)
     expect(jobsStamp(jobs, { ...PHRASE_CFG, playback: { leadSilenceMs: 300 } })).not.toBe(a)
-    expect(jobsStamp(jobs, { ...PHRASE_CFG, speech: { ...PHRASE_CFG.speech, readings: { FIX: 'フィクス' } } })).not.toBe(a)
     expect(jobsStamp(jobs.slice(1), PHRASE_CFG)).not.toBe(a)
+  })
+
+  test('jobsStamp changes with a reading only when it changes what a phrase is said as', () => {
+    const jobs = phraseJobs(PHRASE_CFG, ROOT)
+    const a = jobsStamp(jobs, PHRASE_CFG)
+    const withReadings = (readings: Record<string, string>) => ({ ...PHRASE_CFG, speech: { ...PHRASE_CFG.speech, readings } })
+    // '完了しました。' is one of the phrases; no phrase has FIX in it.
+    expect(jobsStamp(jobs, withReadings({ 完了: 'かんりょう' }))).not.toBe(a)
+    expect(jobsStamp(jobs, withReadings({ FIX: 'フィクス' }))).toBe(a)
   })
 
   test('phraseBusy: an unfinished progress no older than one phrase can take means another session is generating', () => {

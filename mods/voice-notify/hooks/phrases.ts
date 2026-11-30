@@ -3,6 +3,7 @@
 
 import type { Config } from './config'
 import { voiceFor } from './decide'
+import { speechText } from './text'
 import { SYNTH_TIMEOUT_MS, hash16 } from './voicevox'
 
 export type PhraseJob = { speaker: string; path: string; text: string }
@@ -40,15 +41,12 @@ export function phraseJobs(cfg: Config, root: string): PhraseJob[] {
   return out
 }
 
-// Which settings the phrases were made with: a change to the wording, the
-// voices, the speed, the readings or the lead silence changes it.
+// What the phrases were made from: the voices, the speed, the lead silence,
+// and each phrase as the engine is sent it. A change to the readings changes
+// it only when a phrase comes out different.
 export function jobsStamp(jobs: readonly PhraseJob[], cfg: Config): string {
-  const sp = cfg.speech
-  const voice = JSON.stringify([
-    cfg.speakers, cfg.speedScale, cfg.pitchScale, cfg.intonationScale, cfg.playback.leadSilenceMs,
-    sp.readings, sp.lowercaseMinLength, sp.keepUppercase,
-  ])
-  return hash16(`${voice}\n${jobs.map(j => `${j.path}\t${j.text}`).join('\n')}`)
+  const voice = JSON.stringify([cfg.speakers, cfg.speedScale, cfg.pitchScale, cfg.intonationScale, cfg.playback.leadSilenceMs])
+  return hash16(`${voice}\n${jobs.map(j => `${j.path}\t${speechText(j.text, cfg.speech)}`).join('\n')}`)
 }
 
 export function phraseBusy(progress: { done: number; total: number; at: number } | null, now: number): boolean {

@@ -15,6 +15,7 @@ export type SpeechConfig = {
   maxTwoSentenceChars: number
   briefMaxSeconds: number
   readings: Record<string, string>
+  aloneReadings: Record<string, string>
   lowercaseMinLength: number
   keepUppercase: string[]
   summarize: boolean
@@ -186,6 +187,41 @@ export const DEFAULT_CONFIG: Config = {
       mcp: 'エムシーピー',
       llm: 'エルエルエム',
       utf: 'ユーティーエフ',
+      // Japanese words the engine misreads (未達 as ひつじたち, 3件 as
+      // さんげん, を行って as をいって). 未達成 is read right, and comes
+      // first so that 未達 does not match inside it.
+      未達成: 'みたっせい',
+      未達: 'みたつ',
+      '3件': 'さんけん',
+      を行って: 'をおこなって',
+    },
+    // Words the engine misreads only where they stand alone (行 as くだり,
+    // 値 as ね, 空 as そら, 語 as かたり, 節 as ふし; 該当行 as がいとうゆき,
+    // 行末 as ゆくすえ). Only the misread kanji goes to kana: the engine
+    // reads the rest of a compound better as kanji.
+    aloneReadings: {
+      行: 'ぎょう',
+      値: 'あたい',
+      空: 'から',
+      語: 'ご',
+      節: 'せつ',
+      行数: 'ぎょう数',
+      行番号: 'ぎょう番号',
+      行末: 'ぎょう末',
+      行単位: 'ぎょう単位',
+      全行: '全ぎょう',
+      各行: '各ぎょう',
+      該当行: '該当ぎょう',
+      先頭行: '先頭ぎょう',
+      最終行: '最終ぎょう',
+      複数行: '複数ぎょう',
+      各節: '各せつ',
+      空配列: 'から配列',
+      // Read right as they are: named so that 値 after their hiragana is not
+      // taken for a word of its own.
+      戻り値: '戻り値',
+      返り値: '返り値',
+      しきい値: 'しきい値',
     },
     lowercaseMinLength: 5,
     keepUppercase: [

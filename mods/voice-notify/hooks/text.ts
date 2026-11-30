@@ -4,7 +4,7 @@
 import type { SpeechConfig } from './config'
 
 export type StopCase = 'ask' | 'trouble' | 'done'
-export type ReadingConfig = Pick<SpeechConfig, 'readings' | 'lowercaseMinLength' | 'keepUppercase'>
+export type ReadingConfig = Pick<SpeechConfig, 'readings' | 'aloneReadings' | 'lowercaseMinLength' | 'keepUppercase'>
 
 // A run of over 200 characters with no end mark matches only by its last 200:
 // the matches are not always the whole text up to the last one's end.
@@ -78,21 +78,72 @@ export function stopCase(txt: string): StopCase {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// VOICEVOX spells out Latin letters it has no entry for. The dictionary
-// replaces words first; then long all-caps words go lowercase to be read as
-// English words. A word with a letter, digit or _ beside it is left alone
-// (\b would count Japanese as word characters).
+const WORD_CHAR = /[A-Za-z0-9_]/
+
+// VOICEVOX spells out Latin letters it has no entry for, and misreads some
+// Japanese words (未達 as ひつじたち). The dictionary replaces words first,
+// in its order (未達成 before 未達); then long all-caps words go lowercase to
+// be read as English words. Where a word begins or ends with a letter, digit
+// or _, one more of those beside it leaves it alone (FIX in PREFIX, 3件 in
+// 13件; \b would count Japanese as word characters). A Japanese edge has no
+// such limit (未達 in KPI未達).
 export function convertReading(text: string, r: ReadingConfig): string {
   if (!text) return text
   let out = text
   for (const [word, reading] of Object.entries(r.readings)) {
-    out = out.replace(new RegExp(`(?<![A-Za-z0-9_])${escape(word)}(?![A-Za-z0-9_])`, 'gi'), () => reading)
+    if (!word) continue
+    const before = WORD_CHAR.test(word[0]!) ? '(?<![A-Za-z0-9_])' : ''
+    const after = WORD_CHAR.test(word[word.length - 1]!) ? '(?![A-Za-z0-9_])' : ''
+    out = out.replace(new RegExp(`${before}${escape(word)}${after}`, 'gi'), () => reading)
   }
   if (r.lowercaseMinLength > 0) {
     const keep = new Set(r.keepUppercase)
     out = out.replace(new RegExp(`(?<![A-Za-z0-9_])[A-Z]{${r.lowercaseMinLength},}(?![A-Za-z0-9_])`, 'g'), w => (keep.has(w) ? w : w.toLowerCase()))
   }
   return out
+}
+
+// Kana and kanji; a half-width character other than the space.
+const JA = '[\\u3040-\\u30FF\\u3400-\\u9FFF\\u3005]'
+const HALF = '[\\x21-\\x7E]'
+const GAP = new RegExp(`(?<=${JA})\\s+(?=${HALF})|(?<=${HALF})\\s+(?=${JA})`, 'g')
+
+// The engine pauses at a space, and reads the word after one as if nothing
+// came before it ("2 分" as に、わけ). A space between a Japanese character
+// and a half-width one is only how the text was typed, so it goes. Between
+// two half-width words it keeps them apart; between two Japanese words it is
+// a pause somebody meant (a heading and its text).
+export function closeGaps(text: string): string {
+  return text.replace(GAP, '')
+}
+
+const KANJI = '\\u3400-\\u9FFF\\u3005'
+// Not after a kanji (実行) or a digit (3行, a counter the engine reads right).
+const ALONE_BEFORE = `(?<![${KANJI}0-9０-９])`
+// Before the end, a character that is neither kanji (行動) nor hiragana, or a
+// particle. Any other hiragana makes it the stem of a verb (行う, 空く,
+// 語る), and so does か before the endings of one (行かない, 空かず).
+const ALONE_AFTER = `(?=$|[^${KANJI}\\u3040-\\u309F]|[はをのにがでともやへだ]|か(?![なずせれぬんねば])|まで|より|ごと|だけ|など|から|しか|さえ|すら|こそ|ほど|なら|ずつ|そのもの)`
+
+// The engine reads some kanji wrong where they are a word of their own: 行
+// as くだり, 値 as ね, 空 as そら. As part of a word it knows (実行, 数値,
+// 空気) it reads them right, so the dictionary of speech.readings cannot be
+// used: it would replace those too. This one replaces a word only where it
+// stands alone, the longest first (行数 before 行), in one pass: a word whose
+// reading is itself (戻り値) keeps a shorter one (値) from matching inside
+// it. A word given an empty reading is left out (to switch a shipped one
+// off).
+export function convertAlone(text: string, alone: Record<string, string>): string {
+  const words = Object.keys(alone).filter(w => w && alone[w]).sort((a, b) => b.length - a.length)
+  if (!text || words.length === 0) return text
+  return text.replace(new RegExp(`${ALONE_BEFORE}(?:${words.map(escape).join('|')})${ALONE_AFTER}`, 'g'), w => alone[w]!)
+}
+
+// What the engine is sent for a text. The spaces go before the readings (the
+// space after も in "も PASS です" would stay once PASS is kana) and after
+// them (the space in "npm test" comes to stand after kana).
+export function speechText(text: string, r: ReadingConfig): string {
+  return closeGaps(convertAlone(convertReading(closeGaps(text), r), r.aloneReadings))
 }
 
 // Haiku may lead with "要約文：" or add a second line (seen 2026-10-06).
