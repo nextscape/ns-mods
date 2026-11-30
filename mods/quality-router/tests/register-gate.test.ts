@@ -18,7 +18,10 @@ function world(on: On, files: Record<string, string>, env?: Record<string, strin
   on('fs.write', async () => ({ value: undefined }))
   if (env) mock.env(on, env)
   const seen = { ran: 0, toasts: [] as string[] }
-  const fileAt = (path: string) => files[path.replace(/\\/g, '/')]
+  // On macOS and Linux a path with a drive letter is a relative one, and the
+  // engine hands it over with the working directory before it
+  // (/…/mods/quality-router/C:/work/app/…): that part goes.
+  const fileAt = (path: string) => files[path.replace(/\\/g, '/').replace(/^.*?\/(?=[A-Za-z]:\/)/, '')]
   on('fs.read', async ($, e) => {
     const text = fileAt(e.path)
     if (text === undefined) throw new Error(`ENOENT ${e.path}`)

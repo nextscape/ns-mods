@@ -16,7 +16,10 @@ function world(on: On, opts: Opts = {}) {
   // env: false answers no home folder at all (not the machine's own variables).
   mock.env(on, opts.env === false ? {} : { USERPROFILE: 'C:\\Users\\u' })
   const files = new Map<string, string>()
-  const norm = (p: string) => p.replace(/\\/g, '/')
+  // On macOS and Linux a path with a drive letter is a relative one, and the
+  // engine hands it over with the working directory before it
+  // (/…/mods/quality-router/C:/Users/u/…): that part goes.
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/^.*?\/(?=[A-Za-z]:\/)/, '')
   const seen = { clock, files, toasts: [] as string[], writes: 0 }
   on('fs.write', async ($, e) => {
     if (opts.failWrites) throw new Error('EACCES')

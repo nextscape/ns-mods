@@ -40,12 +40,15 @@ jobs:
 
       - name: Test mods (tests/*.test.ts)
         shell: pwsh
+        # 失敗した mod で止めず、すべての mod を回してから失敗にする（後ろの mod の失敗が隠れないように）。
         run: |
+          $failed = @()
           foreach ($mod in Get-ChildItem mods -Directory) {
             if (-not (Get-ChildItem (Join-Path $mod.FullName "tests") -Filter *.test.ts -ErrorAction SilentlyContinue)) { continue }
             claude plugin test $mod.FullName
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ($LASTEXITCODE) { $failed += $mod.Name }
           }
+          if ($failed) { Write-Host "failed: $($failed -join ', ')"; exit 1 }
 
       # 使い捨ての名前のタスクとショートカットで試す（登録し、読み直し、外す）。
       - name: Check the Windows install script (task and status)
@@ -88,7 +91,9 @@ jobs:
       - name: Validate and test ${{ matrix.mods }}
         run: |
           claude --version
+          failed=""
           for mod in ${{ matrix.mods }}; do
-            claude plugin validate "mods/$mod"
-            claude plugin test "mods/$mod"
+            claude plugin validate "mods/$mod" || failed="$failed $mod(validate)"
+            claude plugin test "mods/$mod" || failed="$failed $mod(test)"
           done
+          if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi

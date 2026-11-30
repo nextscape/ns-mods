@@ -63,8 +63,12 @@ export type World = {
 
 // The engine may hand fs paths with Windows separators: compared with / only.
 // Run on Windows, a macOS or Linux absolute path (/Users/…, /home/…) arrives
-// with a drive letter, which goes too.
-export const key = (p: string) => p.replace(/\\/g, '/').replace(/^[A-Za-z]:(?=\/(Users|home|Applications|opt)\/)/, '')
+// with a drive letter, which goes too. Run on macOS or Linux, a path with a
+// drive letter (ROOT) is a relative one, and may arrive with the working
+// directory before it (/…/mods/voice-notify/C:/vn/config.json, seen with
+// Claude Code 2.1.299): that part goes.
+export const key = (p: string) =>
+  p.replace(/\\/g, '/').replace(/^.*?\/(?=[A-Za-z]:\/)/, '').replace(/^[A-Za-z]:(?=\/(Users|home|Applications|opt)\/)/, '')
 
 export const AUDIO_QUERY = { accent_phrases: [], speedScale: 1, pitchScale: 0, intonationScale: 1, prePhonemeLength: 0.1, postPhonemeLength: 0.1 }
 

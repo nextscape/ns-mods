@@ -87,7 +87,11 @@ function world(
       value: { exitCode: reply.code ?? 0, stdout: reply.out ?? '', stderr: reply.err ?? '', isStdoutTruncated: false, isStderrTruncated: false },
     }
   })
-  on('fs.exists', async ($, e) => ({ value: files.has(e.path.replace(/\\/g, '/')) }))
+  // On macOS and Linux a path with a drive letter is a relative one, and the
+  // engine hands it over with the working directory before it
+  // (/…/mods/git-nudge/D:/work/repo/.git/index.lock): that part goes.
+  const asWritten = (path: string) => path.replace(/\\/g, '/').replace(/^.*?\/(?=[A-Za-z]:\/)/, '')
+  on('fs.exists', async ($, e) => ({ value: files.has(asWritten(e.path)) }))
   on('ui.status', async ($, e) => {
     seen.status.push(e.text)
     return { value: undefined }
