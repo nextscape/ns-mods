@@ -9,8 +9,10 @@ import { checkCalls, formatDeny, isSessionScriptPath } from './gate-rules'
 import { guidanceText } from './guidance'
 import { TOP_IDS, applyBounds, asLevel, boundOf, compareStrength, isEffort, isLevel, isTop, isTopFamily, minLevel, rank, up } from './levels'
 import type { Bound, Bounds } from './levels'
-import { LABELS, MID_TURN_BUMP, MIN_CHARS, compose, decide, head, levelOf, shortDecision, tail } from './main-effort'
+import { LABELS, MID_TURN_BUMP, carried, compose, decide, head, levelOf, shortDecision, tail } from './main-effort'
 import type { Decision } from './main-effort'
+import { asksOf, claim, isRouted, noticeOf, optionsOf, plan } from './request'
+import type { Origin, Submitted } from './request'
 import { PART_LIMIT, common, gateCounts, recordPath, tokensOf } from './record'
 import type { QrRecord, RecordBody, SubWhy } from './record'
 import { effortOverride, modelOverride, parseFeedback } from './signals'
@@ -53,6 +55,8 @@ const RECENT = 3
 // hook's own time (its budget is 10 s), so it stays well inside it.
 const JUDGE_WAIT_MS = 5_000
 const OPEN_TURNS = 8
+// Prompts kept for the turns to come to find their own among (claim).
+const SUBMITTED = 10
 
 const prevTurn = atom({ plugin: 'quality-router', key: 'prev' } as const, null)
 const recentLevels = atom({ plugin: 'quality-router', key: 'recent' } as const, [])
@@ -85,6 +89,12 @@ type Turn = Decision & {
   promptRow: PromptRow | null
   answerUuid: string | null
   judgeMs: number | null
+  // The prompt is not the person's request (a background task's notice, a
+  // subagent's report, a plugin's message, a continuation).
+  isNotice: boolean
+  // The last step text that offered options: a closing line after a tool call
+  // ends the turn's answer without them.
+  offer: string | null
 }
 
 // A main prompt row as stored: its uuid at once, its time once the clock answers.
@@ -175,6 +185,10 @@ type Ctx = {
   // The effort each running Agent call names, by tool_use_id: agent.spawn is
   // not told it.
   namedEfforts: Map<string, Effort>
+  // The main loop's model as its last request or /model named it.
+  mainModel: string | undefined
+  // Prompts submitted and not yet the start of a turn, with where each came from.
+  submitted: ReadonlyArray<Submitted<Origin | undefined>>
 }
 
 type WorkflowInput = { script?: string; scriptPath?: string; name?: string }
@@ -501,14 +515,40 @@ function openTurn(ctx: Ctx, turnId: string): Turn {
     promptRow: null,
     answerUuid: null,
     judgeMs: null,
+    isNotice: false,
+    offer: null,
   }
   ctx.turns.set(turnId, turn)
   ctx.current = turnId
   return turn
 }
 
-// A: judge the turn's request. A request shorter than
-// MIN_CHARS ("", a continuation) inherits; a failed or unmatched judgment
+// The main loop's model id, or undefined when the session does not name it as
+// an id (an alias is left to the first request to settle).
+async function sessionModel($: EngineInterface): Promise<string | undefined> {
+  try {
+    const model = await $.session.model()
+    return /(?:^|[^a-z])claude-/.test(model) ? model : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// A: whether the main loop's effort is routed on `model`: one that keeps the
+// prompt cache across effort changes, or one the guard moves to the top model.
+function routes(s: Settings, model: string): boolean {
+  return isRouted(model) || (s.guard === 'on' && !isTopFamily(model))
+}
+
+// What answered a main request, and the options its text offered.
+function noteAnswer(turn: Turn | undefined, r: TurnStepResult, by: string): void {
+  if (!turn) return
+  turn.answeredBy = by
+  if (optionsOf(r.answer).length > 0) turn.offer = r.answer
+}
+
+// A: judge the turn's request. A short agreement with nothing to agree to, a
+// continuation ("") and a prompt that is not the person's inherit; a failed or unmatched judgment
 // keeps the previous level. While A is off the turn stays undecided ('late').
 async function judgeTurn($: EngineInterface, ctx: Ctx, turn: Turn): Promise<void> {
   try {
@@ -516,13 +556,20 @@ async function judgeTurn($: EngineInterface, ctx: Ctx, turn: Turn): Promise<void
     if (s.mode === 'off') return
     await checkEffortRouter($, ctx)
     if (ctx.paused || turn.manual) return
+    ctx.mainModel ??= await sessionModel($)
+    // Not routed: no judgment, and no classifier call, for it.
+    if (ctx.mainModel !== undefined && !routes(s, ctx.mainModel)) return
     const prev = await read($, prevTurn)
+    const route = plan(turn.request, prev)
     let decision: Decision
-    if (turn.request.length < MIN_CHARS) {
+    if (turn.isNotice) {
+      decision = { base: carried(prev), judged: null, why: 'notice' }
+    } else if (turn.request === '' || route.kind === 'keep') {
       decision = shortDecision(prev)
     } else {
       const started = await $.clock.now()
-      decision = decide(await classify($, compose(turn.request, prev, await read($, recentLevels)), LABELS), prev)
+      const answer = await classify($, compose(turn.request, prev, await read($, recentLevels), route), LABELS)
+      decision = decide(answer, prev, undefined, route.why)
       turn.judgeMs = (await $.clock.now()) - started
     }
     // A /effort typed while it was judged stands.
@@ -557,7 +604,7 @@ async function within($: EngineInterface, promise: Promise<void>, ms: number, si
 function markApplied(ctx: Ctx, turn: Turn, level: Level, skill: string | null, bound: Bound | null): void {
   turn.applied = level
   turn.bound = bound
-  ctx.mainView = { ...ctx.mainView, level, judged: turn.judged, skill, bump: turn.bump > 0, setTo: null }
+  ctx.mainView = { ...ctx.mainView, level, judged: turn.judged, skill, bump: turn.bump > 0, setTo: null, unrouted: null }
 }
 
 // A: the main loop's calls and failures for the mid-turn bump.
@@ -672,7 +719,9 @@ async function evalMain($: EngineInterface): Promise<string> {
   let low = 0
   const lines: string[] = []
   for (const one of MAIN_CASES) {
-    const answer = await classify($, compose(one.request, one.prev, one.recent), LABELS)
+    const planned = plan(one.request, one.prev)
+    const route = planned.kind === 'judge' ? planned : undefined
+    const answer = await classify($, compose(one.request, one.prev, one.recent, route), LABELS)
     const judged = answer instanceof Error ? undefined : levelOf(answer)
     const isLow = judged !== undefined && rank(judged) < rank(one.expect)
     if (judged === one.expect) hits += 1
@@ -802,6 +851,8 @@ export const register: Register = on => {
     kids: new Map<string, KidStats>(),
     manualNext: false,
     namedEfforts: new Map<string, Effort>(),
+    mainModel: undefined,
+    submitted: [],
   }
 
   on('session.start', async ($, e, next) => {
@@ -842,8 +893,8 @@ export const register: Register = on => {
     if (s.mode === 'on' && !ctx.paused) await record($, ctx, ctx.current ?? null, { kind: 'signal', ...effortOverride(e.args, ctx.mainView.level ?? null) })
     const ran = await next(e)
     // A: it runs as set for the rest of this turn, or else the next one; the
-    // turn after that is judged again.
-    if (s.mode === 'on' && !ctx.paused) {
+    // turn after that is judged again. A model not routed keeps its own effort.
+    if (s.mode === 'on' && !ctx.paused && (ctx.mainModel === undefined || routes(s, ctx.mainModel))) {
       const turn = ctx.current !== undefined ? ctx.turns.get(ctx.current) : undefined
       if (turn) {
         turn.manual = true
@@ -864,6 +915,31 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A: /model names the main model at once, so the next prompt is judged (or
+  // not) for the model it will run on.
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    ctx.mainModel = e.to_model
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A: where each prompt came from, for the turn it starts (claim). Noted
+  // before `next`: a prompt submitted while idle starts its turn within it.
+  // Once it has entered, its text is what the hooks beneath made of it; one
+  // that was dropped starts no turn.
+  on('prompt.submit', async ($, e, next) => {
+    const one: Submitted<Origin | undefined> = { text: e.text, origin: e.origin, isEntering: true }
+    ctx.submitted = [...ctx.submitted, one].slice(-SUBMITTED)
+    try {
+      const entered = await next(e)
+      if (entered?.drop !== undefined) ctx.submitted = ctx.submitted.filter(other => other !== one)
+      else if (typeof entered?.text === 'string') one.text = entered.text
+      return entered
+    } finally {
+      one.isEntering = false
+    }
+    // Noting only watches: if it throws, the prompt goes as submitted.
+  }).catch(($, e, next) => next(e))
+
   // A: judge once when the request arrives. The engine sends the turn's first
   // request after waiting at most 3 s for this hook (and while the previous
   // turn's events are still queued, before it runs), so the turn is opened
@@ -875,9 +951,14 @@ export const register: Register = on => {
     const turn = ctx.turns.get(e.turnId) ?? openTurn(ctx, e.turnId)
     ctx.current = e.turnId
     turn.request = e.text
-    // The turn took the setting as it opened; a continuation leaves it for the
-    // person's own prompt.
-    if (e.text !== '') ctx.manualNext = false
+    if (e.text !== '') {
+      const { origin, rest } = claim(e.text, ctx.submitted)
+      ctx.submitted = rest
+      turn.isNotice = noticeOf(e.text, origin) !== null
+    }
+    // The turn took the setting as it opened; a continuation or a notice
+    // leaves it for the person's own prompt.
+    if (e.text !== '' && !turn.isNotice) ctx.manualNext = false
     // The prompt row comes just before; a turn with no typed text (a
     // continuation) takes none, and a row left over is dropped either way.
     if (e.text !== '' && ctx.pendingPrompt !== null) turn.promptRow = ctx.pendingPrompt
@@ -920,7 +1001,10 @@ export const register: Register = on => {
     }
 
     // A: the main loop's effort for this request.
-    const active = s.mode === 'on' && !ctx.paused
+    ctx.mainModel = e.model
+    const routed = routes(s, e.model)
+    const active = s.mode === 'on' && !ctx.paused && routed
+    if (!routed) ctx.mainView = { ...ctx.mainView, level: undefined, judged: null, bump: false, setTo: null, unrouted: e.model }
     const turn = ctx.turns.get(e.turnId) ?? (active ? openTurn(ctx, e.turnId) : undefined)
     let sent = e
     let level: Level | null = null
@@ -938,7 +1022,7 @@ export const register: Register = on => {
         turn.applied = isLevel(e.effort) ? e.effort : null
         turn.bound = null
         const setTo = e.effort === undefined ? null : String(e.effort)
-        ctx.mainView = { ...ctx.mainView, level: turn.applied ?? undefined, judged: null, bump: false, setTo }
+        ctx.mainView = { ...ctx.mainView, level: turn.applied ?? undefined, judged: null, bump: false, setTo, unrouted: null }
       } else if (base !== null) {
         const floor = await read($, skillFloorAtom)
         skill = floor?.skill ?? null
@@ -1001,7 +1085,7 @@ export const register: Register = on => {
           yield* held
           if (turn) {
             turn.guarded = true
-            turn.answeredBy = by ?? target
+            noteAnswer(turn, r, by ?? target)
             if (added !== null) markApplied(ctx, turn, added, skill, bound)
           }
           ctx.mainView = { ...ctx.mainView, offModel: null }
@@ -1014,7 +1098,7 @@ export const register: Register = on => {
           yield* held
           ctx.guardFailed = e.turnId
           $.ui.toast(TEXT.guardFallback(by))
-          if (turn) turn.answeredBy = by
+          noteAnswer(turn, r, by)
           ctx.mainView = { ...ctx.mainView, offModel: by }
           refresh($, ctx)
           return r
@@ -1042,14 +1126,17 @@ export const register: Register = on => {
         // Nothing shown: resend on the original model.
       }
       ctx.mainView = { ...ctx.mainView, offModel: e.model }
-      const r = yield* next(sent)
-      if (turn) turn.answeredBy = r.usage?.model ?? e.model
+      // The level was for the top model: one not routed keeps its own effort.
+      const own = !isRouted(e.model)
+      if (own && turn) turn.applied = isLevel(e.effort) ? e.effort : null
+      const r = yield* next(own ? e : sent)
+      noteAnswer(turn, r, r.usage?.model ?? e.model)
       refresh($, ctx)
       return r
     }
 
     const r = yield* next(sent)
-    if (turn) turn.answeredBy = r.usage?.model ?? e.model
+    noteAnswer(turn, r, r.usage?.model ?? e.model)
     ctx.mainView = { ...ctx.mainView, offModel: null }
     refresh($, ctx)
     return r
@@ -1216,8 +1303,14 @@ export const register: Register = on => {
     if (turn && turn.steps > 0) {
       const prev = await read($, prevTurn)
       const floor = await read($, skillFloorAtom)
+      const final = optionsOf(e.answer)
+      const options = final.length > 0 || turn.offer === null ? final : optionsOf(turn.offer)
       const signals: TurnSignals = {
         level: turn.applied,
+        // Before the bump; what ran as it was (no bump) carries as it ran.
+        base: turn.bump > 0 && turn.held !== null ? turn.held.level : turn.applied,
+        options,
+        asks: asksOf(e.answer, options),
         judged: turn.judged,
         steps: turn.steps,
         tools: turn.tools,

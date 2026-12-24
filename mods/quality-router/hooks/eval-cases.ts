@@ -32,6 +32,11 @@ const light = (request: string, answerTail: string): TurnSignals => ({
   answerTail,
 })
 
+const NEXT = [
+  { key: '1', text: 'キャッシュ層を設計どおりに実装する（pipeline と split と index の3ファイルを変更）' },
+  { key: '2', text: 'ここまでの設計メモをコミットして終える' },
+]
+
 export const MAIN_CASES: MainCase[] = [
   // From effort-router: no context, the request alone decides.
   { name: 'fresh-simple-question', request: 'TypeScript の satisfies 演算子って何をするものか一言で教えて', prev: null, recent: [], expect: 'medium' },
@@ -63,6 +68,13 @@ export const MAIN_CASES: MainCase[] = [
   { name: 'xhigh-review-plan', request: 'この実装計画をレビューして、抜け漏れや危ない作業順がないか指摘して', prev: null, recent: [], expect: 'xhigh' },
   { name: 'high-explain-config', request: 'tsconfig の strict と noUncheckedIndexedAccess の違いを説明して', prev: null, recent: [], expect: 'high' },
   { name: 'medium-status-one-line', request: 'いまどこまで進んだか、一言で教えてもらえますか', prev: heavy('実装を進めて', '…タスク3まで終わりました。'), recent: ['xhigh'], expect: 'medium' },
+  // New: short prompts, picked options and agreements (request.ts, plan).
+  { name: 'short-debug', request: 'ログイン失敗の原因を調べて', prev: light('コミットして', '…コミットしました。'), recent: ['medium'], expect: 'xhigh' },
+  { name: 'short-typo', request: '見出しの誤字を直して', prev: heavy('設計レビュー', '…以上がレビュー結果です。'), recent: ['xhigh'], expect: 'medium' },
+  { name: 'choice-implement-design', request: '1', prev: { ...light('案を整理して', '…どれで進めますか？'), options: NEXT }, recent: ['medium'], expect: 'xhigh' },
+  { name: 'choice-commit-after-heavy', request: '2でお願いします', prev: { ...heavy('設計を比べて', '…どれで進めますか？'), options: NEXT }, recent: ['xhigh'], expect: 'medium' },
+  { name: 'reply-investigate', request: 'はい、お願いします', prev: { ...light('テストを流して', '…1件落ちました。根本原因を調べましょうか？'), asks: true }, recent: ['medium'], expect: 'xhigh' },
+  { name: 'reply-commit-after-heavy', request: 'OK', prev: { ...heavy('原因を直して', '…修正し、テストが通りました。この内容でコミットしますか？'), asks: true }, recent: ['xhigh'], expect: 'medium' },
 ]
 
 export const SUB_CASES: SubCase[] = [

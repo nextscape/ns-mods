@@ -3,8 +3,9 @@ import type { Bound } from './levels'
 import type { Why } from './main-effort'
 import type { Settings } from './settings'
 
-// setTo: the effort /effort set, while it runs as set.
-export type MainView = { level?: Level; judged?: Level | null; skill?: string | null; bump?: boolean; offModel?: string | null; setTo?: string | null }
+// setTo: the effort /effort set, while it runs as set. unrouted: the main
+// loop's model, when it is not one whose effort is routed.
+export type MainView = { level?: Level; judged?: Level | null; skill?: string | null; bump?: boolean; offModel?: string | null; setTo?: string | null; unrouted?: string | null }
 // version: plugin.json's, or null when it could not be read (no prefix then).
 export type StatusView = { settings: Settings; paused: boolean; main: MainView; sub: number; version?: string | null }
 
@@ -24,6 +25,7 @@ export function statusLine(v: StatusView): string {
   const model = v.main.offModel ? `${shortModel(v.main.offModel)}! ` : ''
   let main: string
   if (v.paused) main = `main ${model}paused (effort-router)`
+  else if (v.main.unrouted) main = `main not routed (${v.main.unrouted})`
   else if (v.main.setTo) main = `main ${model}${v.main.setTo} (set by /effort)`
   else if (v.main.level === undefined) main = 'main waiting'
   else {
@@ -64,6 +66,7 @@ export function describeBuild(b: Build): string {
 // The latest judgment, for /qr: the level sent, then what Haiku
 // judged when the bounds or a skill floor moved it, and the mid-turn bump.
 function describeMain(main: MainView): string {
+  if (main.unrouted) return `対象外のモデルです（${main.unrouted}）`
   if (main.setTo) return `${main.setTo}（/effort で設定）`
   if (main.level === undefined) return 'まだありません'
   const notes: string[] = []

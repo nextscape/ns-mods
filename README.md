@@ -16,7 +16,7 @@ mod は、Claude Code の中で動く関数フック（JavaScript / TypeScript�
 | mod | 概要 | 対応 | Haiku の呼び出し |
 |---|---|---|---|
 | [effort-router](mods/effort-router/) | プロンプトごとに effort（low / medium / high / xhigh）を自動で選ぶ。モデルは変えない | Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降。OS は問わない | 判定のたびに1回 |
-| [quality-router](mods/quality-router/) | 品質を外さないための振り分け。本体の effort（medium〜max）、サブエージェントのモデルと effort、Workflow の `agent()` の点検、判定の記録。effort-router と一緒に入れると、本体の effort は effort-router に任せる | 対象は effort を受け付けるモデル。OS は問わない | 依頼ごとに1回、振り分けるサブエージェントの起動ごとに2回 |
+| [quality-router](mods/quality-router/) | 品質を外さないための振り分け。本体の effort（medium〜max）、サブエージェントのモデルと effort、Workflow の `agent()` の点検、判定の記録。effort-router と一緒に入れると、本体の effort は effort-router に任せる | 本体の effort は Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降。OS は問わない | 依頼ごとに1回、振り分けるサブエージェントの起動ごとに2回 |
 | [voice-notify](mods/voice-notify/) | VOICEVOX による音声通知。長い応答は Haiku で要約して読み上げる | Windows 10 / 11（macOS・Linux は試験的）と VOICEVOX。CLI のみ。Claude Code 2.1.299 以降 | 30秒を超えたターンの終わりなどに1回 |
 
 実際に使って動作を確認した版は、effort-router が Claude Code 2.1.291、quality-router が 2.1.292、voice-notify 0.4.5 が 2.1.358（macOS）です（effort-router 0.12.0 は 2.1.287 と 2.1.319 で検査とテストが通ることを確かめています）。CI では、最新の版に加えて、各 mod が対応する最も古い版（voice-notify は 2.1.299、ほかは 2.1.287）でも検査とテストを回しています。

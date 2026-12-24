@@ -169,13 +169,71 @@ describe('A: main-loop effort', () => {
     expect(seen.sent.map(s => s.effort)).toEqual(['xhigh', 'high', 'high'])
   })
 
-  test('a request of 19 characters inherits; one of 20 is judged', async ($, on) => {
-    const seen = world(on, ['high', 'max'])
+  test('a short prompt naming its own work is judged', async ($, on) => {
+    const seen = world(on, ['medium', 'xhigh'])
     await turn($, LONG)
-    await turn($, 'あ'.repeat(19))
-    await turn($, 'あ'.repeat(20))
+    await turn($, '障害の原因を調べて')
+    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request chars=9] 障害の原因を調べて')
+    expect(seen.sent.map(s => s.effort)).toEqual(['medium', 'xhigh'])
+  })
+
+  test('a picked option is judged by its text, an agreement to a question by what it proposed', async ($, on) => {
+    const seen = world(on, ['medium', 'xhigh', 'max'])
+    await turn($, LONG, { answer: 'どうしますか。\n1. 終わる\n2. 設計を見直す' })
+    await turn($, '2で', { answer: '根本原因から調べ直しましょうか？' })
+    await turn($, 'はい')
+    expect(seen.inputs[1]).toContain('[choice]')
+    expect(seen.inputs[1]!.split('\n').pop()).toBe('[selected] 2: 設計を見直す')
+    expect(seen.inputs[2]!.split('\n').pop()).toBe('[request] go ahead with what [prev_answer_tail] proposed (the reply was: はい)')
+    expect(seen.sent.map(s => s.effort)).toEqual(['medium', 'xhigh', 'max'])
+    const { text } = await run($, 'log main')
+    expect(text).toContain('\tchoice\t')
+    expect(text).toContain('\treply\t')
+  })
+
+  test("a prompt that is not the person's request keeps the level, unjudged", async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium'])
+    on('prompt.submit', async ($, e) => ({ text: e.text, origin: e.origin }))
+    const submit = (text: string, kind: 'peer' | 'composer') => $.prompt.submit({ text, wait: false, origin: { kind } })
+    await turn($, LONG)
+    // Told by its frame, then by where it came from.
+    await turn($, '<task-notification> <task-id>a1</task-id> <status>completed</status> </task-notification>')
+    await submit('調査が終わりました。結果は次のとおりです。', 'peer')
+    await turn($, '調査が終わりました。結果は次のとおりです。')
+    expect(seen.inputs.length).toBe(1)
+    expect(seen.sent.map(s => s.effort)).toEqual(['xhigh', 'xhigh', 'xhigh'])
+    // The person's own words are judged, whatever they start with.
+    await submit('<task-notification> が届かない原因は？', 'composer')
+    await turn($, '<task-notification> が届かない原因は？')
     expect(seen.inputs.length).toBe(2)
-    expect(seen.sent.map(s => s.effort)).toEqual(['high', 'high', 'max'])
+  })
+
+  test('a bump does not pass on to the next turn', async ($, on) => {
+    const seen = world(on, ['high'])
+    await $.turn.start({ text: LONG, turnId: 'bumped' })
+    await step($, 'bumped', 0)
+    await bash($, false)
+    await bash($, false)
+    await step($, 'bumped', 1)
+    await complete($, 'bumped')
+    await turn($, '続けて')
+    expect(seen.sent.map(s => s.effort)).toEqual(['high', 'xhigh', 'high'])
+  })
+
+  test('a model that is not routed keeps its own effort, unjudged once seen', async ($, on) => {
+    const seen = world(on, ['medium', 'high'])
+    on('classic.PostModelSwitch', async () => ({}) as never)
+    await turn($, LONG, { model: 'claude-opus-4-1' })
+    await turn($, LONG, { model: 'claude-opus-4-1' })
+    expect(seen.sent.map(s => s.effort)).toEqual(['xhigh', 'xhigh'])
+    expect(seen.inputs.length).toBe(1)
+    expect(seen.status.at(-1)).toContain('main not routed (claude-opus-4-1)')
+    await turn($, LONG)
+    // The model was known only once it was sent: this turn was not judged.
+    await turn($, LONG)
+    expect(seen.inputs.length).toBe(2)
+    expect(seen.sent.at(-1)?.effort).toBe('high')
+    expect(seen.status.at(-1)).toContain('main high')
   })
 
   test('a failed or unmatched judgment keeps the previous level, not the session effort', async ($, on) => {
@@ -198,7 +256,7 @@ describe('A: main-loop effort', () => {
   })
 
   test('a brainstorming skill keeps short replies at xhigh until cleared', async ($, on) => {
-    const seen = world(on, ['medium', 'medium'])
+    const seen = world(on, ['medium', 'medium', 'medium'])
     await turn($, LONG)
     await $.tool.call({ tool: 'Skill', skill: '/superpowers:brainstorming' })
     await turn($, '(a)ですね')
