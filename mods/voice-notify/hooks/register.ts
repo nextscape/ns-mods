@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 import { runCommand } from './commands'
 import { onAgentTurn, onMainTurn, onNotice, onPermission, onTask } from './events'
 import { resumePhrases } from './generate'
-import { background } from './io'
+import { background, tidyHome } from './io'
 import { inFlight, isCallAsked, isOwnTurn, originOf, trackFlight } from './decide'
 import { createRuntime, mainTurn, speech } from './runtime'
 import type { Speech } from './runtime'
@@ -37,6 +37,7 @@ export const register: Register = on => {
       // is read.
       immediate: true,
     })
+    void background($, rt, 'config', tidyHome($, rt))
     // Finishes phrases a previous run left half made.
     void background($, rt, 'phrases', resumePhrases($, rt))
     return r
@@ -83,8 +84,7 @@ export const register: Register = on => {
   })
 
   // A short reply that called no tool stays silent (decide.ts planStop). The
-  // call's end also ends the wait for its permission. (tool.run would tell of
-  // it as soon as it is allowed, but 2.1.299 does not have it.)
+  // end of a call refused also ends the wait for its permission.
   on('tool.call', async ($, e, next) => {
     const turn = e.agentId === undefined && rt.current ? rt.turns.get(rt.current) : undefined
     if (turn) turn.tools++
@@ -96,6 +96,12 @@ export const register: Register = on => {
       rt.calls.delete(call)
       if (call.asked) call.asked.dropped ??= '許可待ちが終わった'
     }
+  }).catch(($, e, next) => next(e))
+
+  // A call was allowed, and is about to run: its wait is over.
+  on('tool.run', async ($, e, next) => {
+    for (const c of rt.calls) if (c.asked && c.input.tool_use_id === e.tool_use_id) c.asked.dropped ??= '許可待ちが終わった'
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   // What is still in flight when the main turn stops: a turn that only waits

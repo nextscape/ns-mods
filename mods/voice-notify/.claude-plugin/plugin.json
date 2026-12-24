@@ -1,8 +1,9 @@
 {
   "name": "voice-notify",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Speaks Claude Code turn results aloud with VOICEVOX on Windows, macOS and Linux (CLI); long turns are summarized by Haiku inside the session (no extra API key, no session context touched). Voices: VOICEVOX:四国めたん, VOICEVOX:ずんだもん",
   "author": { "name": "Nextscape Inc." },
   "license": "MIT",
+  "engines": { "claude-code": ">=2.1.333" },
   "repository": "https://github.com/nextscape/ns-mods"
 }

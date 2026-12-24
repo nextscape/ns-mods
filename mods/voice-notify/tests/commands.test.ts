@@ -2,6 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { DEFAULT_CONFIG, defaultsText } from '../hooks/config'
 import { jobsStamp, phraseJobs } from '../hooks/phrases'
 import { PHRASE_CFG, PHRASE_USER, ROOT, world } from './world'
 import type { World, WorldOptions } from './world'
@@ -72,6 +73,50 @@ describe('voice-notify commands', () => {
     expect(w.played.map(p => p.split('/').slice(-2, -1)[0])).toEqual(['mute', 'unmute'])
     expect(await run($, 'voice-notify', 'status')).toBe('手動ミュート: OFF\nマイク使用中の自動ミュート: 無効\n話者: 最終 めたん / 中間 ずんだもん / 話速: 1.3\nクレジット: VOICEVOX:四国めたん、VOICEVOX:ずんだもん')
     expect(await run($, 'voice-notify', 'loud')).toMatch(/^知らない引数です: loud。使い方: \/voice-notify \[on\|off\|status\]/)
+  })
+
+  test('the session start cuts a config.json full of defaults down to what was changed, once, keeping the old one', async ($, on) => {
+    const old = JSON.stringify({ ...DEFAULT_CONFIG, speedScale: 1.1 })
+    const w = setup(on, { config: old })
+    const start = async () => {
+      await $.session.start({ surface: 'terminal', isInteractive: true, cwd: ROOT } as never)
+      await settle(w)
+    }
+    await start()
+    expect(JSON.parse(w.files.get(`${ROOT}/config.json`)!)).toEqual({ speedScale: 1.1 })
+    expect(w.files.get(`${ROOT}/config.json.before-0.5.1`)).toBe(old)
+    expect(w.files.get(`${ROOT}/config.defaults.json`)).toBe(defaultsText())
+    // Put back by hand, it is left alone.
+    w.files.set(`${ROOT}/config.json`, old)
+    await start()
+    expect(w.files.get(`${ROOT}/config.json`)).toBe(old)
+  })
+
+  test('the session start leaves a config.json the person wrote, and a broken one, as it is', async ($, on) => {
+    const own = '{ "speedScale": 1.3 }'
+    const w = setup(on, { config: own })
+    for (const text of [own, '{"speaker":']) {
+      w.files.set(`${ROOT}/config.json`, text)
+      await $.session.start({ surface: 'terminal', isInteractive: true, cwd: ROOT } as never)
+      await settle(w)
+      expect(w.files.get(`${ROOT}/config.json`)).toBe(text)
+    }
+    expect(w.files.has(`${ROOT}/config.json.before-0.5.1`)).toBe(false)
+  })
+
+  test('setup force while missing phrases are being made waits, then remakes them all', async ($, on) => {
+    const jobs = phraseJobs(PHRASE_CFG, ROOT)
+    const progress = `${ROOT}/state/phrases-progress`
+    const w = setup(on, { files: { ...Object.fromEntries(jobs.map(j => [j.path, 'old'])), [progress]: '{"done":3,"total":14}' } })
+    w.mtimes.set(progress, w.clock.now())
+    expect(await run($, 'voice-notify', 'setup force')).toMatch(/終わりしだい、すべて作り直します/)
+    await settle(w)
+    expect(synths(w)).toHaveLength(0)
+    w.files.set(progress, '{"done":14,"total":14}')
+    await w.clock.advance(3000)
+    await settle(w)
+    expect(synths(w)).toHaveLength(14)
+    expect(w.files.has(`${ROOT}/state/phrases-stamp`)).toBe(true)
   })
 
   test('off is in effect before it is announced', async ($, on) => {
@@ -223,7 +268,6 @@ describe('voice-notify commands', () => {
     expect(out).toMatch(/注意 定型フレーズが足りない: 14\/14 件/)
     expect(out).toMatch(/注意 0\.2\.0 の残りがある（1 件）/)
     expect(w.files.has(`${ROOT}/state/agents/a1`)).toBe(true)
-    expect(w.runs.some(a => a[0] === 'rm')).toBe(false)
     expect(synths(w)).toHaveLength(0)
   })
 

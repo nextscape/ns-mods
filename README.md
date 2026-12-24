@@ -2,7 +2,7 @@
 
 > **English summary**: A collection of Claude Code mods published by Nextscape Inc., served as a plugin
 > marketplace (`nextscape-mods`) so you can install only the mods you want.
-> Install one with `/plugin install <mod> --marketplace nextscape/ns-mods`. Requires Claude Code 2.1.287 or later (voice-notify: 2.1.299 or later).
+> Install one with `/plugin install <mod> --marketplace nextscape/ns-mods`. Requires Claude Code 2.1.287 or later (voice-notify: 2.1.333 or later).
 > The documentation is in Japanese.
 
 Nextscape が公開する Claude Code の mod 集です。
@@ -17,9 +17,9 @@ mod は、Claude Code の中で動く関数フック（JavaScript / TypeScript�
 |---|---|---|---|
 | [effort-router](mods/effort-router/) | プロンプトごとに effort（low / medium / high / xhigh）を自動で選ぶ。モデルは変えない | Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降。OS は問わない | 判定のたびに1回 |
 | [quality-router](mods/quality-router/) | 品質を外さないための振り分け。本体の effort（medium〜max）、サブエージェントのモデルと effort、Workflow の `agent()` の点検、判定の記録。effort-router と一緒に入れると、本体の effort は effort-router に任せる | 本体の effort は Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降。OS は問わない | 依頼ごとに1回、振り分けるサブエージェントの起動ごとに2回 |
-| [voice-notify](mods/voice-notify/) | VOICEVOX による音声通知。長い応答は Haiku で要約して読み上げる | Windows 10 / 11（macOS・Linux は試験的）と VOICEVOX。CLI のみ。Claude Code 2.1.299 以降 | 30秒を超えたターンの終わりなどに1回 |
+| [voice-notify](mods/voice-notify/) | VOICEVOX による音声通知。長い応答は Haiku で要約して読み上げる | Windows 10 / 11（macOS・Linux は試験的）と VOICEVOX。CLI のみ。Claude Code 2.1.333 以降 | 30秒を超えたターンの終わりなどに1回 |
 
-実際に使って動作を確認した版は、effort-router が Claude Code 2.1.291、quality-router が 2.1.292、voice-notify 0.4.5 が 2.1.358（macOS）です（effort-router 0.12.0 は 2.1.287 と 2.1.319 で検査とテストが通ることを確かめています）。CI では、最新の版に加えて、各 mod が対応する最も古い版（voice-notify は 2.1.299、ほかは 2.1.287）でも検査とテストを回しています。
+実際に使って動作を確認した版は、effort-router が Claude Code 2.1.291、quality-router が 2.1.292、voice-notify 0.4.5 が 2.1.358（macOS）です（effort-router 0.12.0 は 2.1.287 と 2.1.319 で検査とテストが通ることを確かめています）。CI では、最新の版に加えて、各 mod が対応する最も古い版（voice-notify は 2.1.333、ほかは 2.1.287）でも検査とテストを回しています。
 
 git-nudge と superpowers-progress は廃止しました。導入済みの場合は、`claude plugin uninstall <mod>` で削除してください。
 
@@ -56,7 +56,7 @@ claude plugin uninstall <mod>
 
 | 項目 | 内容 |
 |---|---|
-| Claude Code の版 | mod は Claude Code 2.1.287 以降で既定で有効です。古い版では読み込まれません。voice-notify は 2.1.299 以降が要ります。mod の API は新しく、Claude Code の版によって仕様が変わり、動かなくなることがあります。動作を確認した版は上に書いています |
+| Claude Code の版 | mod は Claude Code 2.1.287 以降で既定で有効です。古い版では読み込まれません。voice-notify は 2.1.333 以降が要ります。mod の API は新しく、Claude Code の版によって仕様が変わり、動かなくなることがあります。動作を確認した版は上に書いています |
 | 使用量 | effort-router、voice-notify、quality-router は Claude Haiku を呼びます。mod のモデル呼び出しは、利用者のプランまたは API キーを使います（[公式ドキュメント](https://code.claude.com/docs/en/plugins/mods/api.md#call-a-model)）。呼ぶ頻度と送る内容は、各 mod の README の「費用」「データ」の節に書いています |
 | 権限 | mod は利用者の権限で動き、ファイルやネットワークにアクセスできます。導入前に何をするかを確かめたいときは、クローンして `claude plugin validate mods/<mod>` を実行すると、使うイベントと API の一覧が出ます |
 | 使う場所 | 導入コマンドはターミナルの Claude Code で実行してください。ターミナルからユーザースコープで入れた mod は、デスクトップアプリの Code タブのローカルセッションでも読み込まれます |

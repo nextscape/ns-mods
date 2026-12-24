@@ -4,7 +4,7 @@
 > (turn finished, waiting for permission, subagent reports, errors). Long turns are summarized
 > into one spoken sentence by Claude Haiku inside the mod (`$.model.complete`): no separate API key,
 > nothing added to your conversation, but the call does use your plan or API key, and the reply text (the head and tail of a long one) is sent to Haiku.
-> Runs on Windows; macOS and Linux are experimental (macOS tried once on a real machine; Linux covered by automated tests only). VOICEVOX and the Claude Code CLI 2.1.299 or later are required.
+> Runs on Windows; macOS and Linux are experimental (macOS tried once on a real machine; Linux covered by automated tests only). VOICEVOX and the Claude Code CLI 2.1.333 or later are required.
 > Install: `/plugin install voice-notify --marketplace nextscape/ns-mods`, open a new session, then run `/voice-notify setup`.
 > Voices: VOICEVOX:四国めたん, VOICEVOX:ずんだもん.
 
@@ -23,7 +23,7 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 |---|---|
 | OS | Windows 10 / 11、macOS、Linux。**macOS・Linux は試験的な対応です**（macOS は 0.4.5 の導入・読み上げ・撤去を実機で一度確かめました。Linux は自動テストのみです） |
 | 音声合成 | [VOICEVOX](https://voicevox.hiroshiba.jp/)。同梱の ENGINE を使います。GUI は起動しません |
-| Claude Code | **CLI（ターミナル）だけ**。**2.1.299 以降**（それより前の版では mod が読み込まれません）。実際に使って確かめたのは、2.1.358（0.4.5、macOS）です。それより前の版の voice-notify は 2.1.292 で確かめました。デスクトップアプリの Code タブや VS Code 拡張では鳴りません（mod から外部コマンドを起動できるのが CLI だけのため） |
+| Claude Code | **CLI（ターミナル）だけ**。**2.1.333 以降**（それより前の版では mod が読み込まれません）。実際に使って確かめたのは、2.1.358（0.4.5、macOS）です。それより前の版の voice-notify は 2.1.292 で確かめました。デスクトップアプリの Code タブや VS Code 拡張では鳴りません（mod から外部コマンドを起動できるのが CLI だけのため） |
 | 再生 | Windows は標準の機能（SoundPlayer）。macOS は `afplay`。Linux は `pw-play`・`paplay`・`aplay` のどれか |
 | curl | 合成に使います。Windows 10 以降と macOS には標準で入っています |
 | 権限 | 管理者権限は不要です。すべてユーザー領域に収まります |
@@ -54,7 +54,7 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 
    | # | 内容 |
    |---|---|
-   | 1 | ホーム（`~/.claude/voice-notify/`）の用意。`config.json` が無ければ既定をコピー。0.2.0 の残りを消す |
+   | 1 | ホーム（`~/.claude/voice-notify/`）の用意。`config.json` が無ければ空で作る。0.2.0 の残りを消す |
    | 2 | VOICEVOX の確認。見つからなければ、OS ごとの入れ方を案内して止まります |
    | 3 | VOICEVOX ENGINE の起動 |
    | 4 | ログオン時に ENGINE を起動する登録（Windows はタスク、macOS は launchd、Linux は systemd のユーザーサービス。ENGINE の場所が分からない（Docker など）ときは登録しない）。ミュート切替のホットキーの登録（Windows だけ。既定 `Ctrl+Alt+M`） |
@@ -64,7 +64,7 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 
 ### 0.2.0 から移るとき
 
-1. `/plugin update voice-notify` で最新の版にし、新しいセッションを開く（0.4.0 からは Claude Code 2.1.299 以降が要ります）。
+1. `/plugin update voice-notify` で最新の版にし、新しいセッションを開く（0.5.1 からは Claude Code 2.1.333 以降が要ります）。
 2. `/voice-notify setup` を実行する（0.2.0 の状態ファイルを消し、Windows のタスクとホットキーを新しいスクリプトに向け直す）。
 3. `/voice-notify doctor` で確かめる。定型フレーズの作り直しを案内されたら `/voice-notify setup force`（0.2.0 のフレーズには、鳴らし始めが欠けないための無音が入っていないため）。
 
@@ -110,7 +110,7 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 - 漢字1文字の語の読み違い（「行」を「くだり」、「値」を「ね」、「空」を「そら」など）は、`speech.readings` では直せません（「実行」「値段」「空気」まで置き換わるため）。`speech.aloneReadings` の語は、単独で使われているときだけ置き換えます。単独とは、前が漢字でも数字でもなく（「実行」「3行」は置き換えない）、後ろが文の終わり・漢字でもひらがなでもない文字・助詞（は・を・の・に・が・で・と・も・や・へ・だ・か・まで・より・ごと・だけ・など・から・しか・さえ・すら・こそ・ほど・なら・ずつ・そのもの）のときです（「行う」「空いて」「値する」は置き換えない）。長い語を先に見ます。読みを語そのものにした語（既定の `戻り値`・`返り値`・`しきい値`）は、その中の短い語（`値`）を置き換えないための印です。複合語は、読み違える漢字だけをひらがなにすると、ENGINE が残りを正しく読みます（`先頭行`→`先頭ぎょう`）。
 - 既定の `節`→`せつ` は、「思い当たる節がある」の「ふし」も「せつ」と読みます。困るときは `"節": ""` で止めてください。
 - ENGINE が応答しないときは、黙らずに短い定型フレーズだけを鳴らします。
-- 次の依頼を出すと、前のターンの読み上げと入力待ちのうち、まだ鳴り始めていない音声は取り消します。許可待ちは、拒否したとき、または許可したツールが終わったときに取り消します（時間のかかるツールを許可した直後は、「〜の許可待ちです」が鳴ることがあります）。鳴っている途中の音声は止めません。サブエージェントの報告は取り消しません。
+- 次の依頼を出すと、前のターンの読み上げと入力待ちのうち、まだ鳴り始めていない音声は取り消します。許可待ちは、拒否したとき、または許可したときに取り消します。鳴っている途中の音声は止めません。サブエージェントの報告は取り消しません。
 - 入力待ちは、サブエージェントが動いている間と、メインが作業中の間は読みません。
 - `/compact` の最中のターンと、利用者が中断したターンは読みません。
 
@@ -119,12 +119,12 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 設定は **`~/.claude/voice-notify/config.json`** を直接編集します。環境変数 `VOICE_NOTIFY_HOME` に**絶対パス**を指定すると、置き場所を変えられます。
 プラグインを更新・アンインストールしても、このフォルダは消えません。
 JSON を書き間違えると通知が止まります。`/voice-notify doctor` が「config.json を読めない」と知らせます。
-初めて動いたときに、既定の設定をすべて書いた `config.json` を作ります。既定値は `hooks/config.ts` の `DEFAULT_CONFIG` にあります。`config.json` に書いていないキーは、この既定値で動きます。オブジェクトはキーごとに重なり、配列と値は `config.json` のものが使われます。そのため、`phrases` の区分（`stop.brief` など）を消しても既定の文言に戻ります。黙らせたい区分は、空の配列（`[]`）にしてください。
-値の種類が既定と違う（数値のところに文字列を書いたなど）ときも通知が止まり、`/voice-notify setup` と `notify.log` が直すべきキーの名前を知らせます。
+`config.json` には、**既定から変えたいものだけ**を書きます（例: `{ "speedScale": 1.1, "mute": { "whenMicInUse": false } }`）。書いていないキーは既定値で動き、更新で既定値が良くなればそのまま届きます。既定値の一覧は、同じフォルダの `config.defaults.json` にあります（見るだけのファイルです。編集しても効かず、更新のたびに書き直されます）。0.5.0 以前が作った、既定値をすべて書いた `config.json` は、新しいセッションを開いたときに一度だけ、変えたものだけに書き直します。元のファイルは `config.json.before-0.5.1` に残します。オブジェクトはキーごとに重なり、配列と値は `config.json` のものが使われます。そのため、`phrases` の区分（`stop.brief` など）を消しても既定の文言に戻ります。黙らせたい区分は、空の配列（`[]`）にしてください。
+値の種類が既定と違う（数値のところに文字列を書いたなど）ときや、範囲の外の数値（`speedScale` が 0 など）のときも通知が止まり、`/voice-notify setup` と `notify.log` が直すべきキーの名前を知らせます。
 
 | 変えたいもの | キー |
 |---|---|
-| 話者・話速・抑揚 | `speaker` / `speakerInterim` / `speedScale` / `pitchScale` / `intonationScale`（変えたら `/voice-notify setup force` でフレーズを作り直す） |
+| 話者・話速・抑揚・音量 | `speaker` / `speakerInterim` / `speedScale` / `pitchScale` / `intonationScale` / `volumeScale`（音量は既定 1。0.5 で半分。変えたら `/voice-notify setup force` でフレーズを作り直す） |
 | 使える話者 | `speakers`（名前ごとに VOICEVOX の話者 `id`、表示名 `label`、クレジット `credit`） |
 | 定型フレーズの文言 | `phrases`（変えたら `/voice-notify setup force`） |
 | 要約をやめる | `speech.summarize` を `false` |
@@ -182,7 +182,7 @@ Claude Code（CLI）
 | 場所 | 中身 | 更新・撤去で |
 |---|---|---|
 | プラグイン | `hooks/`、`scripts/` | 置き換わる |
-| ホーム（`~/.claude/voice-notify/`） | `config.json`、`phrases/`、`cache/`、`state/`、`notify.log`、`bin/` | 残る |
+| ホーム（`~/.claude/voice-notify/`） | `config.json`、`config.defaults.json`、`phrases/`、`cache/`、`state/`、`notify.log`、`bin/` | 残る |
 | Windows：スタートメニュー | `voice-notify ミュート切替.lnk`（ホットキー） | `remove` で消える |
 | Windows：タスクスケジューラ | `VOICEVOX ENGINE (voice-notify)` | `remove` で消える |
 | macOS | `~/Library/LaunchAgents/jp.nextscape.voice-notify.engine.plist` | `remove` で消える |
@@ -212,12 +212,13 @@ Claude Code（CLI）
 ```
 claude plugin test     mods/voice-notify          # tests/*.test.ts
 claude plugin validate mods/voice-notify          # ロード時の検査
-npx -y -p typescript tsc -p mods/voice-notify --noEmit   # 型（tsconfig.json は mod を読み込むとエンジンが置く）
+claude plugin validate --strict mods/voice-notify # 型の検査も含めて、警告を失敗にする（CI と同じ）
 pwsh mods/voice-notify/tests/windows/test-install.ps1    # Windows のタスクの登録と診断（使い捨ての名前のタスクで試す）
+pwsh mods/voice-notify/tests/windows/test-scripts.ps1    # Windows の ENGINE の起動とホットキー（代役の ENGINE で試す）
 ```
 
 - ファイル構成：`$` に触れない純粋関数（`config`・`decide`・`text`・`phrases`・`voicevox`・`os`・`player`・`setup`・`autostart`・`store`・`gate`）は直接テストします。`$` を使う側（`io`・`engine`・`speak`・`events`・`generate`・`commands`）は、`tests/world.ts` の偽環境でイベントやコマンドを起こしてテストします。
-- `$` を別のファイルの関数に渡す書き方は、Claude Code 2.1.299 から使えます（2.1.298 以前はロード時の検査が拒否します）。そのため最低の版を 2.1.299 にしています。
+- `$.fs.rename`・`remove` は Claude Code 2.1.333 から、`tool.run` は 2.1.326 から使えます。そのため最低の版を 2.1.333 にしています（`plugin.json` の `engines` と CI の `oldest` も合わせる）。
 - `.ps1` は **UTF-8（BOM 付き）** で保存してください。BOM が無いと、Windows PowerShell 5.1 が誤読します。
 - 環境変数 `VOICE_NOTIFY_SUPPRESS=1` で通知をすべて止められます。
 

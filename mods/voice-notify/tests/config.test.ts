@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { DEFAULT_CONFIG, configErrors, mergeConfig, parseConfig, resolveConfig, voiceHome } from '../hooks/config'
+import { DEFAULT_CONFIG, configErrors, defaultsText, isCopyOfDefaults, mergeConfig, parseConfig, resolveConfig, voiceHome, withoutDefaults } from '../hooks/config'
+
+const structuredCopy = (v: unknown): any => JSON.parse(JSON.stringify(v))
 
 describe('config', () => {
   test('parseConfig refuses anything but an object, and reads past a BOM', () => {
@@ -51,6 +53,45 @@ describe('config', () => {
       'speaker の「sora」が speakers に無い',
     ])
     expect(() => resolveConfig({ speedScale: '1.2' })).toThrow(/speedScale は数値にする/)
+  })
+
+  test('configErrors: a number out of its range', () => {
+    const errors = (user: Record<string, unknown>) => configErrors(mergeConfig(DEFAULT_CONFIG, user))
+    expect(errors({ speedScale: 0, enginePort: 70000, volumeScale: -1, playback: { leadSilenceMs: -5 }, speech: { summaryTimeoutSec: 0 } })).toEqual([
+      'speedScale は0より大きい数値にする',
+      'volumeScale は0以上の数値にする',
+      'enginePort は1〜65535の整数にする',
+      'playback.leadSilenceMs は0以上の数値にする',
+      'speech.summaryTimeoutSec は0より大きい数値にする',
+    ])
+    expect(errors({ volumeScale: 0, enginePort: 50121, playback: { leadSilenceMs: 0 }, subagent: { debounceSeconds: 0 } })).toEqual([])
+    expect(errors({ enginePort: 50021.5 })).toHaveLength(1)
+  })
+
+  test('withoutDefaults keeps only what was changed, and runs the same', () => {
+    const user = structuredCopy(DEFAULT_CONFIG)
+    expect(isCopyOfDefaults(user)).toBe(true)
+    expect(withoutDefaults(user)).toEqual({})
+    Object.assign(user, { speedScale: 1.1, debugPayload: false })
+    user.phrases.task = []
+    user.phrases.stop.done = ['できました。']
+    user.speech.readings.Orca = 'オルカ'
+    user.speakers.tsumugi = { id: 8 }
+    const slim = withoutDefaults(user)
+    expect(slim).toEqual({
+      speedScale: 1.1,
+      debugPayload: false,
+      phrases: { task: [], stop: { done: ['できました。'] } },
+      speech: { readings: { Orca: 'オルカ' } },
+      speakers: { tsumugi: { id: 8 } },
+    })
+    expect(JSON.stringify(resolveConfig(slim).speech)).toBe(JSON.stringify(resolveConfig(user).speech))
+    expect(resolveConfig(slim)).toEqual(resolveConfig(user))
+    expect(isCopyOfDefaults(slim)).toBe(false)
+  })
+
+  test('defaultsText lists every default', () => {
+    expect(JSON.parse(defaultsText())).toMatchObject(DEFAULT_CONFIG as unknown as Record<string, unknown>)
   })
 
   test('configErrors: phrases may be reshaped freely (an empty array silences a folder of folders)', () => {

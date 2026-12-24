@@ -42,6 +42,8 @@ export type WorldOptions = {
   // Awaited while a clip plays, and while a tool runs.
   onPlay?: (argv: readonly string[]) => Promise<void>
   onTool?: (e: { tool: string }) => Promise<void> | undefined
+  // Awaited before a tool runs, as the person's answer to a permission request.
+  onCheck?: (e: { tool: string }) => Promise<'allow' | 'deny'> | undefined
   // Added to VOICE_NOTIFY_HOME and OS.
   env?: Record<string, string>
 }
@@ -139,10 +141,6 @@ export function world(on: On, opts: WorldOptions = {}): World {
     files.set(key(path), text)
     mtimes.set(key(path), clock.now())
   }
-  const move = (from: string | undefined, to: string | undefined) => {
-    if (files.has(from!)) put(to!, files.get(from!)!)
-    files.delete(from!)
-  }
 
   on('session.id', async () => ({ value: 'sess-1' }))
   on('ui.log', async () => ({ value: undefined }))
@@ -160,6 +158,17 @@ export function world(on: On, opts: WorldOptions = {}): World {
     if (opts.existsFails) throw new Error(`EACCES ${e.path}`)
     const p = key(e.path)
     return { value: files.has(p) || [...files.keys()].some(k => k.startsWith(`${p}/`)) }
+  })
+  on('fs.remove', async ($, e) => {
+    if (!files.delete(key(e.path))) throw new Error(`ENOENT ${e.path}`)
+    return { value: undefined } as never
+  })
+  on('fs.rename', async ($, e) => {
+    const [from, to] = [key(e.from), key(e.to)]
+    if (!files.has(from)) throw new Error(`ENOENT ${e.from}`)
+    put(to, files.get(from)!)
+    files.delete(from)
+    return { value: undefined } as never
   })
   on('fs.stat', async ($, e) => {
     const p = key(e.path)
@@ -206,26 +215,6 @@ export function world(on: On, opts: WorldOptions = {}): World {
       launchd = argv[1] === 'bootstrap'
       return ok() as never
     }
-    // mv -f -- <from> <to>, or move.ps1 with the two paths on stdin.
-    if (cmd === 'mv') {
-      const [from, to] = argv.slice(3).map(key)
-      move(from, to)
-      return ok() as never
-    }
-    if (script === 'move.ps1') {
-      const [from, to] = (e.init?.stdin ?? '').split('\n').map(key)
-      move(from, to)
-      return ok() as never
-    }
-    // rm -f -- <paths>, or remove.ps1 with the paths on stdin, one per line.
-    if (cmd === 'rm') {
-      for (const a of argv.slice(3)) files.delete(key(a))
-      return ok() as never
-    }
-    if (script === 'remove.ps1') {
-      for (const a of (e.init?.stdin ?? '').split('\n')) if (a) files.delete(key(a))
-      return ok() as never
-    }
     // Playing (Windows: powershell, macOS: afplay, Linux: the sh script): the
     // wav is always argv's last.
     if (cmd === 'powershell' || cmd === 'afplay' || cmd === 'sh') {
@@ -258,6 +247,7 @@ export function world(on: On, opts: WorldOptions = {}): World {
   on('classic.Notification', async () => ({}) as never)
   on('classic.TaskCompleted', async () => ({}) as never)
   on('classic.Stop', async () => ({}) as never)
+  on('tool.check', async ($, e) => ({ decision: (await opts.onCheck?.(e)) ?? 'allow' }) as never)
   on('tool.call', async ($, e) => {
     await opts.onTool?.(e)
     return { result: '' } as never

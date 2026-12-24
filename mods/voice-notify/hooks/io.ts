@@ -3,9 +3,9 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import { DEFAULT_CONFIG, parseConfig, resolveConfig, voiceHome } from './config'
+import { defaultsText, isCopyOfDefaults, parseConfig, resolveConfig, voiceHome, withoutDefaults } from './config'
 import type { Config } from './config'
-import { moveArgv, osFrom, removeArgv } from './os'
+import { osFrom } from './os'
 import type { Os } from './os'
 import type { Ctx, LogTo, Runtime } from './runtime'
 import { appendLog, logLine } from './store'
@@ -26,14 +26,17 @@ export async function run($: EngineInterface, argv: readonly string[], init?: Ru
 }
 
 // Whether the files are gone (true when there was nothing to delete).
-export async function removeFiles($: EngineInterface, os: Os, paths: readonly string[]): Promise<boolean> {
-  const cmd = removeArgv(os, $.plugin.root, paths)
-  return !cmd || (await run($, cmd.argv, cmd.stdin ? { stdin: cmd.stdin } : undefined)).exitCode === 0
-}
-
-export async function moveFile($: EngineInterface, os: Os, from: string, to: string): Promise<RunResult> {
-  const cmd = moveArgv(os, $.plugin.root, from, to)
-  return run($, cmd.argv, cmd.stdin ? { stdin: cmd.stdin } : undefined)
+export async function removeFiles($: EngineInterface, paths: readonly string[]): Promise<boolean> {
+  let gone = true
+  for (const p of paths) {
+    try {
+      await $.fs.remove(p)
+    } catch {
+      // Missing, or held by something.
+      if (await $.fs.exists(p)) gone = false
+    }
+  }
+  return gone
 }
 
 // Never throws: a log line that cannot be written must not stop the speech.
@@ -102,8 +105,8 @@ export async function detectOs($: EngineInterface, rt: Runtime): Promise<Os> {
   return rt.os
 }
 
-// config.json over the defaults. Read first; only a missing file is written
-// from the defaults (one that exists but cannot be read is left alone).
+// config.json over the defaults. Read first; only a missing file is written,
+// with nothing in it to change (one that exists but cannot be read is left alone).
 export async function loadConfig($: EngineInterface, root: string): Promise<{ cfg: Config } | { error: string }> {
   const path = `${root}/config.json`
   try {
@@ -112,13 +115,35 @@ export async function loadConfig($: EngineInterface, root: string): Promise<{ cf
       text = await $.fs.read(path)
     } catch (err) {
       if (await $.fs.exists(path)) return { error: String(err) }
-      text = `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`
+      text = '{}\n'
       await $.fs.write(path, text)
     }
     return { cfg: resolveConfig(parseConfig(text)) }
   } catch (err) {
     return { error: String(err) }
   }
+}
+
+// Kept beside a config.json that tidyHome cut down, and the sign that it did:
+// one put back by hand is left as it is.
+const CONFIG_BACKUP = 'config.json.before-0.5.1'
+
+// Once a session: the list of defaults brought up to date, and a config.json
+// an older version filled with every default cut down to what the person
+// changed.
+export async function tidyHome($: EngineInterface, rt: Runtime): Promise<void> {
+  const ctx = await context($, rt)
+  if (!ctx) return
+  const list = `${ctx.root}/config.defaults.json`
+  if ((await $.fs.read(list).catch(() => '')) !== defaultsText()) await $.fs.write(list, defaultsText())
+  const path = `${ctx.root}/config.json`
+  const backup = `${ctx.root}/${CONFIG_BACKUP}`
+  const text = await $.fs.read(path)
+  const user = parseConfig(text)
+  if (!isCopyOfDefaults(user) || (await $.fs.exists(backup))) return
+  await $.fs.write(backup, text)
+  await $.fs.write(path, `${JSON.stringify(withoutDefaults(user), null, 2)}\n`)
+  await writeLog($, ctx, 'INFO', 'config', `config.json を、既定から変えたものだけにした（元のファイル: ${CONFIG_BACKUP}）`)
 }
 
 // What an event works with, or null when there is no home or config.json is

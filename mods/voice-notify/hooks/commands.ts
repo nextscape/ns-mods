@@ -16,7 +16,7 @@ import {
   xml,
 } from './autostart'
 import { engineVersion, findEngine, startEngine, waitEngine } from './engine'
-import { generatePhrases, phraseState } from './generate'
+import { generatePhrases, phraseState, remakeAfter } from './generate'
 import { background, context, detectOs, homeRoot, isMuted, loadConfig, removeFiles, run, writeLog } from './io'
 import { slashPath, winPath } from './os'
 import type { Os } from './os'
@@ -57,7 +57,7 @@ async function runVoice($: EngineInterface, rt: Runtime, action: VoiceAction): P
   // In effect before it is said, so nothing else is read meanwhile. Not said
   // in a call (the microphone in use), like any other clip.
   if (mute) await $.fs.write(`${ctx.root}/state/mute`, new Date(await $.clock.now()).toISOString())
-  else await removeFiles($, ctx.os, [`${ctx.root}/state/mute`])
+  else await removeFiles($, [`${ctx.root}/state/mute`])
   await writeLog($, ctx, 'INFO', 'voice', '手動ミュートを切り替え')
   const why = await hushed($, ctx)
   if (why) await writeLog($, ctx, 'INFO', 'voice', `無音化: ${why}`)
@@ -97,7 +97,7 @@ async function install($: EngineInterface, ctx: Ctx, force: boolean): Promise<st
   const out = ['voice-notify を導入します', `ホーム: ${ctx.root}`, step('1. ホーム'), ok(`config.json: ${ctx.root}/config.json`)]
   const legacy = await legacyFiles($, ctx.root)
   if (legacy.length) {
-    out.push((await removeFiles($, ctx.os, legacy)) ? ok(`0.2.0 の残りを消しました（${legacy.length} 件）`) : warn(`0.2.0 の残りを消せないものがありました（${legacy.length} 件のうち）。${ctx.root}/state と bin を確かめてください`))
+    out.push((await removeFiles($, legacy)) ? ok(`0.2.0 の残りを消しました（${legacy.length} 件）`) : warn(`0.2.0 の残りを消せないものがありました（${legacy.length} 件のうち）。${ctx.root}/state と bin を確かめてください`))
   }
   out.push(step('2. VOICEVOX'))
   const engine = await findEngine($, ctx.cfg, ctx.os)
@@ -123,7 +123,11 @@ async function install($: EngineInterface, ctx: Ctx, force: boolean): Promise<st
   }
   const st = await phraseState($, ctx)
   if (!force && st.current && st.missing === 0) out.push(ok(`生成済み（作り直すときは ${HINT.force}）`))
-  else if (st.busy) out.push(ok(`別のセッションが生成中です（${st.progress?.done ?? 0}/${st.total}）`))
+  // One that makes them all from these settings is what `force` asks for.
+  else if (st.busy && force && !st.progress?.isRemake) {
+    void background($, ctx.rt, 'phrases', remakeAfter($, ctx))
+    out.push(ok('足りないフレーズを生成中です。終わりしだい、すべて作り直します（このセッションは開いたままにしてください）'))
+  } else if (st.busy) out.push(ok(`生成中です（${st.progress?.done ?? 0}/${st.total}）`))
   else {
     void background($, ctx.rt, 'phrases', generatePhrases($, ctx, force))
     out.push(ok(`裏で生成を始めました（初回は数分）。進み具合は ${HINT.doctor} の「定型フレーズ」で確認できます`))
@@ -232,11 +236,11 @@ async function removeAutostartAndHotkey($: EngineInterface, root: string, os: Os
   const home = await homeDir($)
   if (os === 'macos') {
     await run($, ['launchctl', 'bootout', `${await guiDomain($)}/${LAUNCHD_LABEL}`])
-    await removeFiles($, os, [plistPath(home)])
+    await removeFiles($, [plistPath(home)])
     out.push(ok('launchd の登録を外しました'))
   } else {
     await run($, ['systemctl', '--user', 'disable', '--now', SYSTEMD_UNIT])
-    await removeFiles($, os, [unitPath(home)])
+    await removeFiles($, [unitPath(home)])
     await run($, ['systemctl', '--user', 'daemon-reload'])
     out.push(ok('systemd の登録を外しました'))
   }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { MIC_QUERY, micInUseFrom, moveArgv, osFrom, psArgv, removeArgv, slashPath, winPath } from '../hooks/os'
+import { MIC_QUERY, micInUseFrom, osFrom, psArgv, slashPath, winPath } from '../hooks/os'
 
 const REG = [
   'HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone\\NonPackaged\\C:#Tools#rec.exe',
@@ -18,24 +18,6 @@ describe('os', () => {
     expect(osFrom(undefined, 'Darwin\n')).toBe('macos')
     expect(osFrom(undefined, 'Linux\n')).toBe('linux')
     expect(osFrom(undefined, 'FreeBSD')).toBe('linux')
-  })
-
-  test('removeArgv: Windows passes the paths on stdin to remove.ps1 (no cmd length limit, no & parsing); elsewhere rm', () => {
-    const many = Array.from({ length: 200 }, (_, i) => `C:/ホーム/A&B %X%/phrases/metan/stop/done/${i}.wav`)
-    expect(removeArgv('windows', 'C:/p', many)).toEqual({
-      argv: ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\p\\scripts\\windows\\remove.ps1'],
-      stdin: many.map(p => p.replace(/\//g, '\\')).join('\n'),
-    })
-    expect(removeArgv('linux', '/p', ['/h/x.wav', '/h/a b.wav'])).toEqual({ argv: ['rm', '-f', '--', '/h/x.wav', '/h/a b.wav'], stdin: '' })
-    expect(removeArgv('macos', '/p', [])).toBeNull()
-  })
-
-  test('moveArgv: Windows passes the two paths on stdin to move.ps1; elsewhere mv', () => {
-    expect(moveArgv('windows', 'C:/p', 'C:/vn/cache/a.wav.part', 'C:/vn/cache/a.wav')).toEqual({
-      argv: ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\p\\scripts\\windows\\move.ps1'],
-      stdin: 'C:\\vn\\cache\\a.wav.part\nC:\\vn\\cache\\a.wav',
-    })
-    expect(moveArgv('linux', '/p', '/h/a.wav.part', '/h/a.wav')).toEqual({ argv: ['mv', '-f', '--', '/h/a.wav.part', '/h/a.wav'], stdin: '' })
   })
 
   test('paths: Windows separators, or forward slashes with no trailing slash', () => {

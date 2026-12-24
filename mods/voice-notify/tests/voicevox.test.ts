@@ -21,13 +21,13 @@ const P = synthParams(CFG, voiceFor(CFG, 'final'), ROOT, 'windows')
 
 describe('voicevox', () => {
   test('synthParams reads the voice settings from the config', () => {
-    expect(P).toEqual({ root: ROOT, os: 'windows', port: 50021, speakerId: 2, speed: 1.3, pitch: 0, intonation: 1, leadMs: 600 })
+    expect(P).toEqual({ root: ROOT, os: 'windows', port: 50021, speakerId: 2, speed: 1.3, pitch: 0, intonation: 1, volume: 1, leadMs: 600 })
     const linux = synthParams({ ...CFG, enginePort: 50121, playback: { leadSilenceMs: 0 } }, { name: 'zundamon', id: 3 }, ROOT, 'linux')
     expect(linux).toMatchObject({ os: 'linux', port: 50121, speakerId: 3, leadMs: 0 })
   })
 
   test('tuneQuery sets the voice and adds the lead silence to prePhonemeLength', () => {
-    expect(tuneQuery(AUDIO_QUERY, P)).toEqual({ ...AUDIO_QUERY, speedScale: 1.3, pitchScale: 0, intonationScale: 1, prePhonemeLength: 0.7 })
+    expect(tuneQuery(AUDIO_QUERY, P)).toEqual({ ...AUDIO_QUERY, speedScale: 1.3, pitchScale: 0, intonationScale: 1, volumeScale: 1, prePhonemeLength: 0.7 })
     expect(tuneQuery({ ...AUDIO_QUERY, prePhonemeLength: undefined }, { ...P, leadMs: 0 }).prePhonemeLength).toBe(0.1)
   })
 
@@ -42,6 +42,9 @@ describe('voicevox', () => {
     expect(a).toMatch(new RegExp(`^${ROOT}/cache/[0-9a-f]{16}\\.wav$`))
     expect(cachePath(P, 'テスト')).toBe(a)
     expect(cachePath({ ...P, leadMs: 300 }, 'テスト')).not.toBe(a)
+    expect(cachePath({ ...P, volume: 0.5 }, 'テスト')).not.toBe(a)
+    // The name a clip of 0.5.0 has.
+    expect(a).toBe(`${ROOT}/cache/${hash16(['テスト', 2, 1.3, 0, 1, 600].join('|'))}.wav`)
     expect(cachePath({ ...P, speakerId: 3 }, 'テスト')).not.toBe(a)
     expect(cachePath(P, 'テスト2')).not.toBe(a)
   })

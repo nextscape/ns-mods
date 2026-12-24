@@ -6,7 +6,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Config } from './config'
 import { voiceFor } from './decide'
 import type { Role } from './decide'
-import { moveFile, removeFiles, run } from './io'
+import { removeFiles, run } from './io'
 import { slashPath } from './os'
 import type { Os } from './os'
 import type { Ctx } from './runtime'
@@ -62,13 +62,14 @@ export async function synthesize($: EngineInterface, p: SynthParams, text: strin
   const part = `${path}.${Math.random().toString(36).slice(2, 10)}.part`
   const r = await run($, synthArgv(p, part), { stdin: JSON.stringify(tuneQuery(query, p)), timeoutMs: SYNTH_TIMEOUT_MS })
   if (r.exitCode !== 0) {
-    await removeFiles($, p.os, [part])
+    await removeFiles($, [part])
     return { error: `synthesis: curl ${r.exitCode} ${r.stderr.trim()}` }
   }
-  const moved = await moveFile($, p.os, part, path)
-  if (moved.exitCode !== 0) {
-    await removeFiles($, p.os, [part])
-    return { error: `synthesis: move ${moved.exitCode} ${moved.stderr.trim()}` }
+  try {
+    await $.fs.rename(part, path)
+  } catch (err) {
+    await removeFiles($, [part])
+    return { error: `synthesis: rename: ${String(err)}` }
   }
   return { path, cached: false }
 }
@@ -82,7 +83,7 @@ export async function pruneCache($: EngineInterface, ctx: Ctx): Promise<void> {
     const files = await $.fs.list(`${ctx.root}/cache`)
     const now = await $.clock.now()
     const dead = files.filter(f => isDeadPart(f, now)).map(f => `${ctx.root}/cache/${f.name}`)
-    await removeFiles($, ctx.os, [...cacheToDrop(files, ctx.root, ctx.cfg.cacheMaxFiles), ...dead])
+    await removeFiles($, [...cacheToDrop(files, ctx.root, ctx.cfg.cacheMaxFiles), ...dead])
   } catch {
     // No cache yet.
   }

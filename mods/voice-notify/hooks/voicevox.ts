@@ -16,6 +16,7 @@ export type SynthParams = {
   speed: number
   pitch: number
   intonation: number
+  volume: number
   leadMs: number
 }
 
@@ -30,6 +31,7 @@ export function synthParams(cfg: Config, voice: Voice, root: string, os: Os): Sy
     speed: cfg.speedScale,
     pitch: cfg.pitchScale,
     intonation: cfg.intonationScale,
+    volume: cfg.volumeScale,
     leadMs: cfg.playback.leadSilenceMs,
   }
 }
@@ -59,14 +61,16 @@ export function tuneQuery(raw: Record<string, unknown>, p: SynthParams): Record<
     speedScale: p.speed,
     pitchScale: p.pitch,
     intonationScale: p.intonation,
+    volumeScale: p.volume,
     prePhonemeLength: Math.round((pre + p.leadMs / 1000) * 1000) / 1000,
   }
 }
 
 // The cached clip: the same text with every voice setting the same is the
-// same file.
+// same file. The volume counts only when changed, so that clips made before
+// there was one (0.5.1) are still found.
 export function cachePath(p: SynthParams, text: string): string {
-  return `${p.root}/cache/${hash16([text, p.speakerId, p.speed, p.pitch, p.intonation, p.leadMs].join('|'))}.wav`
+  return `${p.root}/cache/${hash16([text, p.speakerId, p.speed, p.pitch, p.intonation, p.leadMs, ...(p.volume === 1 ? [] : [p.volume])].join('|'))}.wav`
 }
 
 export function versionUrl(port: number): string {

@@ -11,6 +11,8 @@ import type { Ctx, Runtime } from './runtime'
 import { speechText } from './text'
 import { isDeadPart, synthParams } from './voicevox'
 
+const REMAKE_POLL_MS = 2000
+
 const progressPath = (root: string) => `${root}/state/phrases-progress`
 const stampPath = (root: string) => `${root}/state/phrases-stamp`
 
@@ -33,21 +35,23 @@ export async function phraseState($: EngineInterface, ctx: Ctx): Promise<PhraseS
   let missing = 0
   for (const j of jobs) if (!(await $.fs.exists(j.path))) missing++
   const stamp = await $.fs.read(stampPath(ctx.root)).catch(() => '')
+  const want = jobsStamp(jobs, ctx.cfg)
   const p = await readProgress($, ctx.root)
   const busy = ctx.rt.generating || phraseBusy(p, await $.clock.now())
   return {
     total: jobs.length,
     missing,
-    current: stamp.trim() === jobsStamp(jobs, ctx.cfg),
+    current: stamp.trim() === want,
     busy,
-    progress: p && p.done < p.total ? { done: p.done, total: p.total } : null,
+    progress: p && p.done < p.total ? { done: p.done, total: p.total, isRemake: p.remake === want } : null,
   }
 }
 
 // Every wav under the folders of the voices in use, at any depth, and the part
-// files left by a run that was killed. `force` deletes the wavs no job names. Playing picks from all the wav files in a folder, so an
-// old NN.wav would keep saying a phrase that is gone: one left after the
-// wording shrank, or a whole folder config.json emptied, which no job names.
+// files left by a run that was killed. `force` deletes the wavs no job
+// names. Playing picks from all the wav files in a folder, so an old NN.wav
+// would keep saying a phrase that is gone: one left after the wording shrank,
+// or a whole folder config.json emptied, which no job names.
 async function phraseFiles($: EngineInterface, root: string, jobs: readonly PhraseJob[]): Promise<{ wavs: string[]; dead: string[] }> {
   const wavs: string[] = []
   const dead: string[] = []
@@ -93,7 +97,7 @@ export async function generatePhrases($: EngineInterface, ctx: Ctx, remakeAll: b
     // (seconds, or minutes on a slow engine) another session starting up would
     // find phrases missing and nobody making them, and make them too.
     await note(from)
-    if (force) await removeFiles($, ctx.os, [stamp])
+    if (force) await removeFiles($, [stamp])
     // Phrases kept from before are known to match only when the stamp says
     // so (0.2.0's lack the lead silence). Otherwise no stamp is written, and
     // doctor goes on asking for `setup force`.
@@ -114,7 +118,7 @@ export async function generatePhrases($: EngineInterface, ctx: Ctx, remakeAll: b
     }
     const { wavs, dead } = await phraseFiles($, ctx.root, jobs)
     const named = new Set(jobs.map(j => j.path))
-    await removeFiles($, ctx.os, [...dead, ...(force && failed === 0 ? wavs.filter(p => !named.has(p)) : [])])
+    await removeFiles($, [...dead, ...(force && failed === 0 ? wavs.filter(p => !named.has(p)) : [])])
     if (failed === 0 && (kept === 0 || keptCurrent)) await $.fs.write(stamp, want)
     await writeLog($, ctx, failed ? 'WARN' : 'INFO', 'phrases', `生成 ${made} 件 / 既存流用 ${kept} 件 / 失敗 ${failed} 件`)
   } finally {
@@ -122,10 +126,24 @@ export async function generatePhrases($: EngineInterface, ctx: Ctx, remakeAll: b
   }
 }
 
+// `force` asked for while phrases are being made (a session starting up fills
+// in what is missing by itself): made once that is over, as it keeps the old
+// ones.
+export async function remakeAfter($: EngineInterface, ctx: Ctx): Promise<void> {
+  if (ctx.rt.remakeWaits) return
+  ctx.rt.remakeWaits = true
+  try {
+    while (ctx.rt.generating || phraseBusy(await readProgress($, ctx.root), await $.clock.now())) await $.clock.sleep(REMAKE_POLL_MS)
+  } finally {
+    ctx.rt.remakeWaits = false
+  }
+  await generatePhrases($, ctx, true)
+}
+
 // From session.start: makes the rest only when some are missing (or a `force`
-// was cut short), no other
-// session is making them and the engine answers. Phrases that are only out of
-// date (the settings changed) are not remade; doctor asks for `setup force`.
+// was cut short), no other session is making them and the engine answers.
+// Phrases that are only out of date (the settings changed) are not remade;
+// doctor asks for `setup force`.
 export async function resumePhrases($: EngineInterface, rt: Runtime): Promise<void> {
   const ctx = await context($, rt)
   if (!ctx) return

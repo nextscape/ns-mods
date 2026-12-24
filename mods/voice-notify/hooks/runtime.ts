@@ -18,7 +18,7 @@ export type Runtime = {
   // for input: dropped when the person asks for the next thing.
   aboutTurn: Set<Speech>
   // The tool calls under way, each with the permission request it raised: that
-  // one is dropped when the call ends (refused, or allowed and done).
+  // one is dropped when the call is allowed or refused.
   calls: Set<{ input: Readonly<Record<string, unknown>>; asked: Speech | null }>
   // Turns at work (idle notices wait while any runs), and main-conversation
   // /compact runs in progress (their turn ends are not read).
@@ -42,6 +42,8 @@ export type Runtime = {
   warnedNoPlayer: boolean
   // This session is making the phrases.
   generating: boolean
+  // `setup force` waits for that to end.
+  remakeWaits: boolean
   // notify.log can only be read and written back whole ($.fs cannot append):
   // lines that arrive together are written in one go.
   pendingLog: Array<{ root: string; line: string }>
@@ -68,6 +70,7 @@ export function createRuntime(): Runtime {
     warnedConfig: false,
     warnedNoPlayer: false,
     generating: false,
+    remakeWaits: false,
     pendingLog: [],
     logGate: new Gate(),
     playGate: new Gate(),

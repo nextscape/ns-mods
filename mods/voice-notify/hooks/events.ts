@@ -117,7 +117,7 @@ export async function onAgentTurn($: EngineInterface, rt: Runtime, e: TurnComple
 }
 
 // A tool waits for the person's permission: "<tool>の許可待ちです。"
-// `s` is dropped when the call it asks about ends (register.ts, tool.call).
+// `s` is dropped once the call it asks about is allowed or refused (register.ts).
 export async function onPermission($: EngineInterface, rt: Runtime, toolName: string, s: Speech): Promise<void> {
   const event = 'permission'
   const ctx = await begin($, rt, event, s)

@@ -86,6 +86,21 @@ describe('text', () => {
     for (const [want, text] of cases) expect([text, stopCase(text)]).toEqual([text, want])
   })
 
+  test('pickSentence: English sentences end at a period; a word is not cut; a minus stays', () => {
+    expect(pick('I fixed the parser bug in config.json. All tests pass now.')).toBe('I fixed the parser bug in config.json.')
+    expect(pick('Fixed. All tests pass.')).toBe('Fixed. All tests pass.')
+    expect(pick('I fixed the parser bug and all of the tests pass now so the release is ready to go')).toBe('I fixed the parser bug and all of the tests pass now so the。')
+    expect(pick('1. 設定を直しました。')).toBe('1. 設定を直しました。')
+    expect(pick('終了コードは-1でした。')).toBe('終了コードは-1でした。')
+    expect(pick('voice-notifyを2026-12-24に更新しました。')).toBe('voice notifyを2026 12 24に更新しました。')
+  })
+
+  test('speechText says the sign of a number', () => {
+    const say = (t: string) => speechText(t, { ...READING, readings: {}, aloneReadings: {} })
+    expect(say('終了コードは-1でした。')).toBe('終了コードはマイナス1でした。')
+    expect(say('3-5件、2026-12-24、v1-2、--1')).toBe('3-5件、2026-12-24、v1-2、--1')
+  })
+
   test('stopCase: a word that only names a thing, or counts none, is neither trouble nor a question', () => {
     const cases: Array<[ReturnType<typeof stopCase>, string]> = [
       ['done', 'エラーハンドリングを追加しました。'],

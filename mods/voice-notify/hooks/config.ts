@@ -1,9 +1,10 @@
 // The settings: the shipped defaults, how a person's config.json lays over
 // them, and where the home is. Pure functions only (unit-tested directly).
 //
-// DEFAULT_CONFIG is the one place a default lives: the first run writes it to
-// <home>/config.json for the person to edit, and every load lays that file
-// over it, so the code reads each setting without a fallback of its own.
+// DEFAULT_CONFIG is the one place a default lives: every load lays
+// <home>/config.json, which holds only what the person changes, over it, so
+// the code reads each setting without a fallback of its own. The defaults are
+// written beside it (config.defaults.json) for the person to look up.
 
 export type Speaker = { id: number; label?: string; credit?: string }
 
@@ -35,6 +36,7 @@ export type Config = {
   speedScale: number
   pitchScale: number
   intonationScale: number
+  volumeScale: number
   enginePort: number
   // Set only when the engine is not where setup looks for it.
   enginePath?: string
@@ -55,6 +57,7 @@ export const DEFAULT_CONFIG: Config = {
   speedScale: 1.3,
   pitchScale: 0,
   intonationScale: 1,
+  volumeScale: 1,
   enginePort: 50021,
   hotKey: 'CTRL+ALT+M',
   speakers: {
@@ -312,6 +315,35 @@ export function mergeConfig(defaults: Record<string, unknown>, user: Record<stri
   return out
 }
 
+// The keys every config.json had that a version before 0.5.1 wrote: all the
+// defaults of its day, which then hid any default improved later.
+const COPIED: ReadonlyArray<keyof Config> = [
+  'speaker', 'speakerInterim', 'speedScale', 'pitchScale', 'intonationScale', 'enginePort', 'speakers', 'phrases', 'subagent', 'speech', 'mute',
+  'cacheMaxFiles', 'playback', 'notification',
+]
+
+export function isCopyOfDefaults(user: Record<string, unknown>): boolean {
+  return COPIED.every(k => k in user)
+}
+
+// The settings without what is the default anyway: they run the same. (No
+// default had changed by 0.5.1, so none of an older day need telling apart.)
+export function withoutDefaults(user: Record<string, unknown>, defaults: Record<string, unknown> = DEFAULT_CONFIG): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(user)) {
+    const d = defaults[k]
+    if (isObject(d) && isObject(v)) {
+      const rest = withoutDefaults(v, d)
+      if (Object.keys(rest).length > 0) out[k] = rest
+    } else if (!(k in defaults) || JSON.stringify(v) !== JSON.stringify(d)) out[k] = v
+  }
+  return out
+}
+
+export function defaultsText(): string {
+  return `${JSON.stringify({ '//': '既定値の一覧です（見るだけのファイルで、読み込まれず、更新のたびに書き直されます）。変えたいものだけを config.json に書いてください。', ...DEFAULT_CONFIG }, null, 2)}\n`
+}
+
 type Kind = 'string' | 'number' | 'boolean' | 'array' | 'object' | 'null' | 'undefined'
 
 const kindOf = (v: unknown): Kind => (v === null ? 'null' : Array.isArray(v) ? 'array' : (typeof v as Kind))
@@ -330,6 +362,31 @@ const KIND_NAME: Record<Kind, string> = {
 // subfolders silences them all).
 const FREE_FORM = new Set(['phrases'])
 
+// Numbers outside these make the engine refuse, or nothing play. The first is
+// the least; `above` leaves the least itself out.
+const RANGES: ReadonlyArray<{ path: readonly string[]; min: number; max?: number; above?: true; whole?: true }> = [
+  { path: ['speedScale'], min: 0, above: true },
+  { path: ['intonationScale'], min: 0 },
+  { path: ['volumeScale'], min: 0 },
+  { path: ['enginePort'], min: 1, max: 65535, whole: true },
+  { path: ['cacheMaxFiles'], min: 0 },
+  { path: ['playback', 'leadSilenceMs'], min: 0 },
+  { path: ['subagent', 'debounceSeconds'], min: 0 },
+  { path: ['speech', 'summaryTimeoutSec'], min: 0, above: true },
+  { path: ['speech', 'summaryMaxChars'], min: 0, above: true },
+]
+
+function rangeErrors(merged: Record<string, unknown>): string[] {
+  const out: string[] = []
+  for (const r of RANGES) {
+    const v = r.path.reduce<unknown>((o, k) => (isObject(o) ? o[k] : undefined), merged)
+    if (typeof v !== 'number') continue
+    if ((r.above ? v > r.min : v >= r.min) && v <= (r.max ?? Infinity) && (!r.whole || Number.isInteger(v))) continue
+    out.push(`${r.path.join('.')} は${r.max !== undefined ? `${r.min}〜${r.max}の整数` : r.above ? `${r.min}より大きい数値` : `${r.min}以上の数値`}にする`)
+  }
+  return out
+}
+
 // What is wrong with merged settings, one line each (empty when nothing is):
 // each key keeps the kind its default has, and `speaker` names one that
 // `speakers` defines with a numeric id. (A speakerInterim it does not define
@@ -343,6 +400,7 @@ export function configErrors(merged: Record<string, unknown>, defaults: Record<s
     else if (isObject(d) && isObject(v) && !FREE_FORM.has(path)) out.push(...configErrors(v, d, path))
   }
   if (at !== '') return out
+  out.push(...rangeErrors(merged))
   if ('enginePath' in merged && typeof merged.enginePath !== 'string') out.push('enginePath は文字列にする')
   const speakers = isObject(merged.speakers) ? merged.speakers : {}
   for (const [name, one] of Object.entries(speakers)) {

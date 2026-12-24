@@ -7,7 +7,7 @@ import { speechText } from './text'
 import { SYNTH_TIMEOUT_MS, hash16 } from './voicevox'
 
 export type PhraseJob = { speaker: string; path: string; text: string }
-export type PhraseState = { total: number; missing: number; current: boolean; busy: boolean; progress: { done: number; total: number } | null }
+export type PhraseState = { total: number; missing: number; current: boolean; busy: boolean; progress: { done: number; total: number; isRemake: boolean } | null }
 
 // A progress record newer than this means another session is making them.
 // The record is written before the first phrase and after each, so it must
@@ -45,7 +45,7 @@ export function phraseJobs(cfg: Config, root: string): PhraseJob[] {
 // and each phrase as the engine is sent it. A change to the readings changes
 // it only when a phrase comes out different.
 export function jobsStamp(jobs: readonly PhraseJob[], cfg: Config): string {
-  const voice = JSON.stringify([cfg.speakers, cfg.speedScale, cfg.pitchScale, cfg.intonationScale, cfg.playback.leadSilenceMs])
+  const voice = JSON.stringify([cfg.speakers, cfg.speedScale, cfg.pitchScale, cfg.intonationScale, cfg.playback.leadSilenceMs, ...(cfg.volumeScale === 1 ? [] : [cfg.volumeScale])])
   return hash16(`${voice}\n${jobs.map(j => `${j.path}\t${speechText(j.text, cfg.speech)}`).join('\n')}`)
 }
 

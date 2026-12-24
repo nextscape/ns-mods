@@ -432,35 +432,54 @@ describe('voice-notify', () => {
     expect(spoke(w)).toHaveLength(3)
   })
 
-  test('a permission request is dropped once its call ends, and not when another call does', async ($, on) => {
-    const ask = async (command: string, other: boolean) => {
-      let end!: () => void
-      ended = new Promise<void>(resolve => (end = resolve))
-      const call = $.tool.call({ tool: 'Bash', command } as never)
+  // A call whose permission is asked for, and answered while the phrase plays
+  // (`act`), or only once everything has been said.
+  const asked = async ($: Engine, w: World, command: string, answer: () => void, call: () => Promise<unknown>) => {
+    const ending = call()
+    await delay(5)
+    await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command } } as never)
+    for (let i = 0; i < 5; i++) {
       await delay(5)
-      atPhrase = async () => {
-        if (other) await $.tool.call({ tool: 'Read', file_path: 'x' } as never)
-        else {
-          end()
-          await call
-        }
-      }
-      await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command } } as never)
-      for (let i = 0; i < 5; i++) {
-        await delay(5)
-        await settle(w)
-      }
-      end()
-      await call
+      await settle(w)
     }
-    let ended: Promise<void> = Promise.resolve()
-    let atPhrase: () => Promise<void> = async () => undefined
-    const w = setup(on, { onTool: e => (e.tool === 'Bash' ? ended : undefined), onPlay: during(/permission[\\/]01\.wav$/, () => atPhrase()) })
-    await ask('ls', false)
-    expect(spoke(w)).toEqual(['phrases/metan/permission'])
-    expect(log(w)).toMatch(/取り消し: 許可待ちが終わった/)
-    await ask('pwd', true)
-    expect(spoke(w)).toHaveLength(3)
+    const said = spoke(w).length
+    answer()
+    return { said, ending }
+  }
+
+  for (const verdict of ['deny', 'allow'] as const) {
+    test(`a permission request is dropped once answered (${verdict}), before an allowed call ends`, async ($, on) => {
+      let answer!: (v: 'allow' | 'deny') => void
+      let end!: () => void
+      const answered = new Promise<'allow' | 'deny'>(resolve => (answer = resolve))
+      const ended = new Promise<void>(resolve => (end = resolve))
+      const w = setup(on, {
+        onCheck: e => (e.tool === 'Bash' ? answered : undefined),
+        onTool: e => (e.tool === 'Bash' ? ended : undefined),
+        onPlay: during(/permission[\\/]01\.wav$/, async () => {
+          answer(verdict)
+          await delay(20)
+        }),
+      })
+      const { said, ending } = await asked($, w, 'make', () => undefined, () => $.tool.call({ tool: 'Bash', command: 'make' } as never))
+      expect(said).toBe(1)
+      expect(spoke(w)).toEqual(['phrases/metan/permission'])
+      expect(log(w)).toMatch(/取り消し: 許可待ちが終わった/)
+      end()
+      await ending.catch(() => undefined)
+    })
+  }
+
+  test('a permission request is still read out when another call ends meanwhile', async ($, on) => {
+    let answer!: (v: 'allow' | 'deny') => void
+    const answered = new Promise<'allow' | 'deny'>(resolve => (answer = resolve))
+    const w = setup(on, {
+      onCheck: e => (e.tool === 'Bash' ? answered : undefined),
+      onPlay: during(/permission[\\/]01\.wav$/, () => $.tool.call({ tool: 'Read', file_path: 'x' } as never)),
+    })
+    const { said, ending } = await asked($, w, 'pwd', () => answer('allow'), () => $.tool.call({ tool: 'Bash', command: 'pwd' } as never))
+    expect(said).toBe(2)
+    await ending
   })
 
   test('idle is silent while a subagent runs or the main loop works; other notices play their phrase', async ($, on) => {
@@ -525,7 +544,8 @@ describe('voice-notify', () => {
     const w = setup(on, { config: null })
     await turn($, { durationMs: 10_000 })
     await settle(w)
-    expect(w.files.has(`${ROOT}/config.json`)).toBe(true)
+    // Nothing but what the person changes goes in it.
+    expect(w.files.get(`${ROOT}/config.json`)).toBe('{}\n')
     expect(spoke(w)).toEqual(['phrases/metan/stop/brief/done'])
   })
 

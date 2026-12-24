@@ -20,25 +20,6 @@ export function psArgv(pluginRoot: string, script: string, args: readonly string
   return ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', winPath(`${pluginRoot}/scripts/windows/${script}`), ...args]
 }
 
-export type Argv = { argv: string[]; stdin: string }
-
-// Deleting files: $.fs cannot delete, so the OS does. Null when there is
-// nothing to delete. Windows does not use cmd's del: past 8191 characters of
-// command line it deletes nothing, and cmd reads & and % in paths. The paths
-// go one per line on stdin to remove.ps1, which uses Remove-Item -LiteralPath.
-export function removeArgv(os: Os, pluginRoot: string, paths: readonly string[]): Argv | null {
-  if (paths.length === 0) return null
-  if (os === 'windows') return { argv: psArgv(pluginRoot, 'remove.ps1'), stdin: paths.map(winPath).join('\n') }
-  return { argv: ['rm', '-f', '--', ...paths], stdin: '' }
-}
-
-// Putting a file in place (a synthesized wav takes its real name only once it
-// is whole). Windows passes the two paths on stdin, as remove.ps1 does.
-export function moveArgv(os: Os, pluginRoot: string, from: string, to: string): Argv {
-  if (os === 'windows') return { argv: psArgv(pluginRoot, 'move.ps1'), stdin: [from, to].map(winPath).join('\n') }
-  return { argv: ['mv', '-f', '--', from, to], stdin: '' }
-}
-
 // The apps using the microphone (Windows). On a Japanese system reg prints
 // CP932 and $.process.run reads UTF-8; only the numbers decide, so that is
 // harmless (an app name in the log may come out garbled).

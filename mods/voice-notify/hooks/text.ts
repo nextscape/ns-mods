@@ -10,6 +10,21 @@ export type ReadingConfig = Pick<SpeechConfig, 'readings' | 'aloneReadings' | 'l
 // the matches are not always the whole text up to the last one's end.
 const SENTENCE = /[^。！？!?]{1,200}[。！？!?]/g
 
+// As SENTENCE, with an English sentence's end too: a period after a word (not
+// after a digit, as in "1. ", nor inside a name, as in config.json).
+const SPOKEN = /(?:(?!(?<=[A-Za-z]{2})\.(?= |$))[^。！？!?]){1,200}(?:[。！？!?]|(?<=[A-Za-z]{2})\.(?= |$))/g
+
+const NO_END_MAX = 60
+
+// The first 60 characters of a text with no sentence end near, not cut within
+// a half-width word.
+function headOf(t: string): string {
+  const head = t.slice(0, NO_END_MAX)
+  const within = /[!-~]$/.test(head) && /^[!-~]/.test(t.slice(NO_END_MAX))
+  const cut = within ? head.replace(/ [!-~]+$/, '') : head
+  return `${cut.trimEnd()}。`
+}
+
 // Drops what does not read aloud: code blocks, tables, link targets, URLs. A
 // URL ends where Japanese begins: no space need come between them.
 function stripMarkup(t: string): string {
@@ -31,13 +46,14 @@ export function clearSpeech(t: string): string {
 // `shortMax` characters, unless the two pass `twoMax` together.
 export function pickSentence(txt: string, opt: { shortMax: number; twoMax: number }): string | null {
   if (!txt) return null
-  const t = squash(stripMarkup(txt).replace(/[`*#>_-]/g, ' '))
+  // A hyphen goes, but for the sign of a number (-1).
+  const t = squash(stripMarkup(txt).replace(/[`*#>_]|-(?!\d)|(?<=[A-Za-z0-9])-/g, ' '))
   if (t.length < 4) return null
-  const found = [...t.matchAll(SENTENCE)]
+  const found = [...t.matchAll(SPOKEN)]
   const first = found[0]
   // No sentence end, or none within the first sentence's 200 characters (the
   // first match then begins in its middle): the first 60 characters.
-  if (!first || /[^。！？!?\s]/.test(t.slice(0, first.index))) return `${t.slice(0, 60)}。`
+  if (!first || /[^。！？!?\s]/.test(t.slice(0, first.index))) return headOf(t)
   const s1 = first[0]
   const second = found[1]
   // The second joins only when it follows at once (not past a long run).
@@ -149,11 +165,14 @@ export function convertAlone(text: string, alone: Record<string, string>): strin
   return text.replace(new RegExp(`${ALONE_BEFORE}(?:${words.map(escape).join('|')})${ALONE_AFTER}`, 'g'), w => alone[w]!)
 }
 
+// The engine drops the sign of a number: -1 is read as 1.
+const sayMinus = (t: string) => t.replace(/(?<![A-Za-z0-9０-９_.)-])-(?=\d)/g, 'マイナス')
+
 // What the engine is sent for a text. The spaces go before the readings (the
 // space after も in "も PASS です" would stay once PASS is kana) and after
 // them (the space in "npm test" comes to stand after kana).
 export function speechText(text: string, r: ReadingConfig): string {
-  return closeGaps(convertAlone(convertReading(closeGaps(text), r), r.aloneReadings))
+  return closeGaps(convertAlone(convertReading(closeGaps(sayMinus(text)), r), r.aloneReadings))
 }
 
 // Haiku may lead with "要約文：" or add a second line (seen 2026-10-06).

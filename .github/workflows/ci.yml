@@ -18,9 +18,9 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -34,7 +34,7 @@ jobs:
           claude plugin validate .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # --strict は型エラーなどの警告も失敗にする。通ることを確かめた mod から足す。
-          $strict = @("effort-router", "quality-router")
+          $strict = @("effort-router", "quality-router", "voice-notify")
           foreach ($mod in Get-ChildItem mods -Directory) {
             if ($strict -contains $mod.Name) { claude plugin validate --strict $mod.FullName }
             else { claude plugin validate $mod.FullName }
@@ -61,6 +61,13 @@ jobs:
           & mods/voice-notify/tests/windows/test-install.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Check the Windows scripts (starting the ENGINE, the hotkey)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & mods/voice-notify/tests/windows/test-scripts.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Check the POSIX play script (syntax and lock)
         if: runner.os != 'Windows'
         run: |
@@ -76,13 +83,13 @@ jobs:
         include:
           - claude: 2.1.287
             mods: effort-router quality-router
-          - claude: 2.1.299
+          - claude: 2.1.333
             mods: voice-notify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
