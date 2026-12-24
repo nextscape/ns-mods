@@ -591,6 +591,44 @@ describe('effort-router', () => {
     expect(seen.status.at(-1)).toBe('high (error, kept)')
   })
 
+  test('a first request sent before the judgment is in waits for it', async ($, on) => {
+    let answer = (_: string) => {}
+    const judged = new Promise<string>(resolve => (answer = resolve))
+    const sent: unknown[] = []
+    mock.store(on)
+    mock.clock(on)
+    on('model.complete', async () => ({ value: { isAnswered: true, text: await judged, usage: {} } }) as never)
+    on('turn.start', async ($, e) => ({ turnId: e.turnId }))
+    on('turn.step', async function* ($, e) {
+      sent.push(e.effort)
+      return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+    })
+    on('turn.complete', async ($, e) => ({ text: e.answer }))
+    on('ui.status', async () => ({ value: undefined }))
+    // The engine sends the first request after 3 s, turn.start's hook done or not.
+    const starting = $.turn.start({ text: LONG, turnId: 'late' })
+    await run($, '')
+    const stream = $.turn.step({ turnId: 'late', index: 0, model: 'claude-opus-5-5', effort: 'xhigh', messageCount: 1 })
+    const stepping = (async () => {
+      for await (const _ of stream) void _
+      await stream.result
+    })()
+    await run($, '')
+    expect(sent).toEqual([])
+    answer('low')
+    await Promise.all([starting, stepping])
+    await $.turn.complete({ turnId: 'late', answer: '', durationMs: 1000, isAborted: false, reason: 'answer' })
+    expect(sent).toEqual(['low'])
+    expect((await run($, 'log')).text).toContain('- -> low\tauto\t1 steps')
+  })
+
+  test('off mid-turn leaves the rest of the turn to the session effort', async ($, on) => {
+    const seen = world(on, [label('low')])
+    await turn($, LONG, { steps: 12, between: async index => (index === 0 ? run($, 'off') : undefined) })
+    expect(seen.sent).toEqual(['low', ...fill(11, 'xhigh')])
+    expect(seen.status.at(-1)).toBe('off (/effort applies)')
+  })
+
   test('a reply naming the label in other words is still read', async ($, on) => {
     const { sent } = world(on, ['High.'])
     await turn($, LONG)

@@ -76,6 +76,9 @@ type Turn = Decision & {
   // The last step text that offered options: a closing line after a tool
   // call ends the turn's answer without them.
   offer?: string
+  // The judgment in flight: the turn's first request can come before
+  // turn.start's hook is done, so turn.step waits for this.
+  judging?: Promise<void>
 }
 
 const fresh = {
@@ -244,20 +247,29 @@ export const register: Register = on => {
       return next(e)
     }
     const route = notice === null ? plan(e.text, prev) : null
-    let decision: Decision
-    let picked: string | null = null
-    if (route === null) {
-      decision = { level: prevLevel ?? undefined, judged: null, why: 'notice' }
-    } else if (route.kind === 'keep') {
-      decision = { level: prevLevel ?? undefined, judged: null, why: 'short' }
-    } else {
-      const input = compose(e.text, prev, await read($, recentLevels), route)
-      decision = decide(await judge($, input), prevLevel, route.why)
-      if (route.selected.length > 0) picked = route.selected.map(one => one.key).join(',')
+    const kept = { level: prevLevel ?? undefined, judged: null }
+    const picked = route?.kind === 'judge' && route.selected.length > 0 ? route.selected.map(one => one.key).join(',') : null
+    // Opened before the judgment: the engine waits 3 s at most for this hook,
+    // then sends the first request, which must find the turn to wait for it.
+    const turn: Turn = {
+      ...kept,
+      why: route === null ? 'notice' : route.kind === 'keep' ? 'short' : 'error',
+      ...fresh,
+      request: e.text,
+      picked,
+      ...(notice === null ? {} : { notice }),
     }
     current = e.turnId
-    turns.set(e.turnId, { ...decision, ...fresh, request: e.text, picked, ...(notice === null ? {} : { notice }) })
-    if (decision.level !== undefined) show($, isOn, { ...decision, picked, notice, isSession: false })
+    turns.set(e.turnId, turn)
+    if (route?.kind === 'judge') {
+      turn.judging = judgeTurn($, turn, prev, prevLevel, route)
+      await turn.judging
+      delete turn.judging
+    }
+    // Stopped, set by /effort or switched off while it was judged: nothing to show.
+    if (turns.get(e.turnId) === turn && isOn && !turn.manual && turn.level !== undefined) {
+      show($, isOn, { level: turn.level, judged: turn.judged, why: turn.why, picked, notice, isSession: false })
+    }
     return next(e)
   })
 
@@ -314,7 +326,14 @@ export const register: Register = on => {
     if (e.agentId === undefined) mainModel = e.model
     const turn = e.agentId === undefined ? turns.get(e.turnId) : undefined
     if (turn === undefined) return yield* next(e)
+    if (turn.judging !== undefined) await turn.judging
     turn.steps += 1
+    // Turned off mid-turn: the session's effort goes as is from here on.
+    if (!isOn) {
+      turn.applied = asLevel(e.effort)
+      turn.base = turn.applied
+      return yield* answered(turn, next(e))
+    }
     // Set by /effort: the session's effort goes as is; the status line shows
     // it once it is known, as the request carries it.
     if (turn.manual) {
@@ -393,11 +412,27 @@ export const register: Register = on => {
         durationMs: e.durationMs,
         outputTokens: e.usage?.output_tokens ?? null,
       }
-      const log = ((await $.store.get(LOG_KEY)) as LogEntry[] | undefined) ?? []
-      await $.store.set(LOG_KEY, [...log, entry].slice(-LOG_LIMIT))
+      // Stopped while it was judged: there is no judgment to log.
+      if (turn.judging === undefined) {
+        const log = ((await $.store.get(LOG_KEY)) as LogEntry[] | undefined) ?? []
+        await $.store.set(LOG_KEY, [...log, entry].slice(-LOG_LIMIT))
+      }
     }
     return next(e)
   })
+}
+
+// Judges the turn's request into the turn. Never throws: what fails leaves the
+// level before it. A /effort typed meanwhile stands.
+async function judgeTurn($: EngineInterface, turn: Turn, prev: TurnSignals | null, prevLevel: Level | null, route: Route): Promise<void> {
+  try {
+    const input = compose(turn.request, prev, await read($, recentLevels), route)
+    const decision = decide(await judge($, input), prevLevel, route.why)
+    if (turn.manual) turn.why = 'manual'
+    else Object.assign(turn, decision)
+  } catch {
+    // The turn was opened at the level before it.
+  }
 }
 
 // The classifier's answer, or an Error saying why there is none (the call

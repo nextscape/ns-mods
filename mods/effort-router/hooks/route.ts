@@ -15,9 +15,10 @@ export const LABELS: readonly string[] = LEVELS
 export const CLASSIFIER =
   'Classify the text by its [rubric]. Answer with exactly one word, one of: low, medium, high, xhigh. No other words.'
 
-// The turn waits for the judgment, and a hook's time limit stops while a `$`
-// call runs, so the call is bounded by its own clock; past it the previous
-// level stands, as for a failed call.
+// The turn's first request waits for the judgment (in turn.step: the engine
+// itself waits 3 s at most for turn.start), and a hook's time limit stops while
+// a `$` call runs, so the call is bounded by its own clock; past it the
+// previous level stands, as for a failed call.
 export const JUDGE_TIMEOUT_MS = 4_000
 
 const RUBRIC = [
