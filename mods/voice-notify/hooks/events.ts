@@ -4,22 +4,40 @@
 import type { EngineInterface, TurnCompleteInput } from 'claude-code'
 
 import { agentReportFallback, agentText, noticeKind, permissionText, pickFor, planStop, voiceFor } from './decide'
+import type { NoticeKind } from './decide'
 import { engineVersion, synthFor } from './engine'
 import { capture } from './gate'
 import { context, writeLog } from './io'
-import type { MainTurn, Runtime } from './runtime'
-import { begin, claimSpeech, playSynth, prepareBody, quiet, runningAgents, speakPhrase, summarize } from './speak'
+import { speech } from './runtime'
+import type { MainTurn, Runtime, Speech } from './runtime'
+import { begin, claimSpeech, playSynth, prepareBody, quiet, isDropped, runningAgents, speakPhrase, summarize } from './speak'
 
 // How long a turn's end waits for its classic Stop, when that comes after.
 export const STOP_WAIT_MS = 1000
 
+// What is said of the main conversation's turn: dropped when the person asks
+// for the next thing (register.ts, prompt.submit).
+async function aboutTurn(rt: Runtime, say: (s: Speech) => Promise<void>): Promise<void> {
+  const s = speech()
+  rt.aboutTurn.add(s)
+  try {
+    await say(s)
+  } finally {
+    rt.aboutTurn.delete(s)
+  }
+}
+
 // The main conversation's turn ended. `turn` is null when its start was not
 // seen.
-export async function onMainTurn($: EngineInterface, rt: Runtime, e: TurnCompleteInput, turn: MainTurn | null): Promise<void> {
+export function onMainTurn($: EngineInterface, rt: Runtime, e: TurnCompleteInput, turn: MainTurn | null): Promise<void> {
+  return aboutTurn(rt, s => sayMainTurn($, rt, e, turn, s))
+}
+
+async function sayMainTurn($: EngineInterface, rt: Runtime, e: TurnCompleteInput, turn: MainTurn | null, s: Speech): Promise<void> {
   // A turn that ended in an API error or a refusal says it did not go well.
   const failed = e.reason === 'error' || e.reason === 'refusal'
   const event = failed ? 'failure' : 'stop'
-  const ctx = await begin($, rt, event)
+  const ctx = await begin($, rt, event, s)
   if (!ctx) return
   if (failed) {
     await speakPhrase($, ctx, 'final', ['failure'], event)
@@ -41,6 +59,8 @@ export async function onMainTurn($: EngineInterface, rt: Runtime, e: TurnComplet
     await writeLog($, ctx, 'INFO', event, '道具を使わない短い返事のため無音')
     return
   }
+  // Before Haiku is asked for a summary nobody will hear.
+  if (await isDropped($, ctx, event)) return
   if (!plan.read) {
     await speakPhrase($, ctx, plan.role, plan.phrases, event)
     return
@@ -51,7 +71,7 @@ export async function onMainTurn($: EngineInterface, rt: Runtime, e: TurnComplet
   await speakPhrase($, ctx, plan.role, plan.phrases, event)
   const b = await body
   if (!b.ok) throw b.error
-  if (!b.value) return
+  if (!b.value || (await isDropped($, ctx, event))) return
   await writeLog($, ctx, 'INFO', event, `読み上げ: ${b.value.text}`)
   await playSynth($, ctx, event, b.value.r)
 }
@@ -97,25 +117,33 @@ export async function onAgentTurn($: EngineInterface, rt: Runtime, e: TurnComple
 }
 
 // A tool waits for the person's permission: "<tool>の許可待ちです。"
-export async function onPermission($: EngineInterface, rt: Runtime, toolName: string): Promise<void> {
+// `s` is dropped when the call it asks about ends (register.ts, tool.call).
+export async function onPermission($: EngineInterface, rt: Runtime, toolName: string, s: Speech): Promise<void> {
   const event = 'permission'
-  const ctx = await begin($, rt, event)
+  const ctx = await begin($, rt, event, s)
   if (!ctx) return
   const text = permissionText(ctx.cfg, toolName)
   // Synthesized while the phrase plays, its outcome held from the start.
   const r = capture(synthFor($, ctx, 'final', text))
   await speakPhrase($, ctx, 'final', ['permission'], event)
-  const s = await r
-  if (!s.ok) throw s.error
+  const clip = await r
+  if (!clip.ok) throw clip.error
+  if (await isDropped($, ctx, event)) return
   await writeLog($, ctx, 'INFO', event, `読み上げ: ${text}`)
-  await playSynth($, ctx, event, s.value)
+  await playSynth($, ctx, event, clip.value)
 }
 
 // `mainBusy`: a turn was at work when the notice came.
 export async function onNotice($: EngineInterface, rt: Runtime, notificationType: string, mainBusy: boolean): Promise<void> {
   const kind = noticeKind(notificationType)
   if (!kind) return
-  const ctx = await begin($, rt, kind)
+  // Only the wait for input is over once the person asks for something.
+  if (kind === 'idle') await aboutTurn(rt, s => sayNotice($, rt, kind, mainBusy, s))
+  else await sayNotice($, rt, kind, mainBusy)
+}
+
+async function sayNotice($: EngineInterface, rt: Runtime, kind: NoticeKind, mainBusy: boolean, s?: Speech): Promise<void> {
+  const ctx = await begin($, rt, kind, s)
   if (!ctx) return
   if (kind === 'idle') {
     // idle_prompt does not look at subagents: what waits is not the person.

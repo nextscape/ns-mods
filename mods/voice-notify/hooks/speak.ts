@@ -10,7 +10,7 @@ import type { Synth } from './engine'
 import { context, isMuted, run, writeLog } from './io'
 import { MIC_QUERY, micInUseFrom } from './os'
 import { LINUX_PLAYERS, playArgv, probeArgv } from './player'
-import type { Ctx, Runtime } from './runtime'
+import type { Ctx, Runtime, Speech } from './runtime'
 import { HINT } from './setup'
 import { phraseMemo } from './store'
 import { cleanSummary, clearSpeech } from './text'
@@ -39,6 +39,8 @@ export async function play($: EngineInterface, ctx: Ctx, wav: string): Promise<b
   }
   const release = await ctx.rt.playGate.enter()
   try {
+    // Asked once its turn to play has come: other clips may have gone first.
+    if (await isDropped($, ctx, 'play')) return false
     const r = await run($, argv, { timeoutMs: 120_000 })
     if (r.exitCode === 0) return true
     await writeLog($, ctx, 'ERR', 'play', `再生失敗 ${fileName(wav)}: ${r.stderr.trim() || `exit ${r.exitCode}`}`)
@@ -83,10 +85,22 @@ export async function hushed($: EngineInterface, ctx: Ctx): Promise<string | nul
   return null
 }
 
+// Whether what is being said was dropped meanwhile (the reason logged once).
+export async function isDropped($: EngineInterface, ctx: Ctx, event: string): Promise<boolean> {
+  const s = ctx.speech
+  if (!s || s.dropped === null) return false
+  if (!s.isLogged) {
+    s.isLogged = true
+    await writeLog($, ctx, 'INFO', event, `取り消し: ${s.dropped}`)
+  }
+  return true
+}
+
 // Whether to speak at all: null (with the reason logged) to stay silent.
-export async function begin($: EngineInterface, rt: Runtime, event: string): Promise<Ctx | null> {
-  const ctx = await context($, rt)
-  if (!ctx) return null
+export async function begin($: EngineInterface, rt: Runtime, event: string, speech?: Speech): Promise<Ctx | null> {
+  const loaded = await context($, rt)
+  if (!loaded) return null
+  const ctx = { ...loaded, speech }
   await writeLog($, ctx, 'INFO', event, '発火')
   return (await quiet($, ctx, event)) ? null : ctx
 }
@@ -112,6 +126,7 @@ export async function speakPhrase($: EngineInterface, ctx: Ctx, role: Role, name
 // Plays a synthesized clip; a failed synthesis is logged as the engine not
 // answering or as anything else.
 export async function playSynth($: EngineInterface, ctx: Ctx, event: string, r: Synth): Promise<void> {
+  if (await isDropped($, ctx, event)) return
   if ('error' in r) {
     const port = ctx.cfg.enginePort
     const alive = await engineVersion($, port)
@@ -169,7 +184,7 @@ export async function summarize($: EngineInterface, ctx: Ctx, event: 'stop' | 'a
 // leading phrase plays.
 export async function prepareBody($: EngineInterface, ctx: Ctx, role: Role, answer: string): Promise<{ text: string; r: Synth } | null> {
   const text = (await summarize($, ctx, 'stop', role, answer)) ?? pickFor(ctx.cfg, answer)
-  if (!text) return null
+  if (!text || (await isDropped($, ctx, 'stop'))) return null
   return { text, r: await synthFor($, ctx, role, text) }
 }
 

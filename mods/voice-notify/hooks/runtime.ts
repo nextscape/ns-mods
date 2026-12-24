@@ -7,7 +7,19 @@ import type { Flight, Origin } from './decide'
 import { Gate } from './gate'
 import type { Os } from './os'
 
+// Something being said, or about to be. `dropped`: why what is left of it is
+// not worth saying any more. The clip that plays already plays to its end.
+export type Speech = { dropped: string | null; isLogged: boolean }
+
+export const speech = (): Speech => ({ dropped: null, isLogged: false })
+
 export type Runtime = {
+  // What is being said of the main conversation's last turn, and that it waits
+  // for input: dropped when the person asks for the next thing.
+  aboutTurn: Set<Speech>
+  // The tool calls under way, each with the permission request it raised: that
+  // one is dropped when the call ends (refused, or allowed and done).
+  calls: Set<{ input: Readonly<Record<string, unknown>>; asked: Speech | null }>
   // Turns at work (idle notices wait while any runs), and main-conversation
   // /compact runs in progress (their turn ends are not read).
   working: Set<string>
@@ -43,6 +55,8 @@ export type Runtime = {
 
 export function createRuntime(): Runtime {
   return {
+    aboutTurn: new Set(),
+    calls: new Set(),
     working: new Set(),
     compacting: 0,
     turns: new Map(),
@@ -85,8 +99,9 @@ export function mainTurn(own: boolean, before: Flight): MainTurn {
   return { tools: 0, own, before, pending: null, ended: 0, stopped, stop }
 }
 
-// What an event that may speak works with: the home, its settings, the OS.
-export type Ctx = { rt: Runtime; root: string; cfg: Config; os: Os }
+// What an event that may speak works with: the home, its settings, the OS, and
+// what it says, when that can be dropped.
+export type Ctx = { rt: Runtime; root: string; cfg: Config; os: Os; speech?: Speech }
 
 // Enough to write to notify.log.
 export type LogTo = Pick<Ctx, 'rt' | 'root'>

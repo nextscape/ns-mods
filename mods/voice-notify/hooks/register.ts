@@ -4,8 +4,9 @@ import { runCommand } from './commands'
 import { onAgentTurn, onMainTurn, onNotice, onPermission, onTask } from './events'
 import { resumePhrases } from './generate'
 import { background } from './io'
-import { inFlight, isOwnTurn, originOf, trackFlight } from './decide'
-import { createRuntime, mainTurn } from './runtime'
+import { inFlight, isCallAsked, isOwnTurn, originOf, trackFlight } from './decide'
+import { createRuntime, mainTurn, speech } from './runtime'
+import type { Speech } from './runtime'
 import { COMMAND } from './setup'
 
 // Prompts kept for the next turn to find its own among (originOf).
@@ -58,6 +59,9 @@ export const register: Register = on => {
   // Where each prompt came from, for the turn it starts (originOf). Noted
   // before `next`: a prompt submitted while idle starts its turn within it.
   on('prompt.submit', async ($, e, next) => {
+    // The person has moved on: what is left to say of the turn before is not
+    // said. A notice (a background task's end) drops nothing.
+    if (isOwnTurn(e.text, e.origin)) for (const s of rt.aboutTurn) s.dropped ??= '次の依頼が来た'
     rt.submitted = [...rt.submitted, { text: e.text, origin: e.origin }].slice(-SUBMITTED)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -78,11 +82,20 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A short reply that called no tool stays silent (decide.ts planStop).
+  // A short reply that called no tool stays silent (decide.ts planStop). The
+  // call's end also ends the wait for its permission. (tool.run would tell of
+  // it as soon as it is allowed, but 2.1.299 does not have it.)
   on('tool.call', async ($, e, next) => {
     const turn = e.agentId === undefined && rt.current ? rt.turns.get(rt.current) : undefined
     if (turn) turn.tools++
-    return next(e)
+    const call = { input: e as unknown as Readonly<Record<string, unknown>>, asked: null as Speech | null }
+    rt.calls.add(call)
+    try {
+      return await next(e)
+    } finally {
+      rt.calls.delete(call)
+      if (call.asked) call.asked.dropped ??= '許可待ちが終わった'
+    }
   }).catch(($, e, next) => next(e))
 
   // What is still in flight when the main turn stops: a turn that only waits
@@ -110,7 +123,10 @@ export const register: Register = on => {
   })
 
   on('classic.PermissionRequest', async ($, e, next) => {
-    void background($, rt, 'permission', onPermission($, rt, e.tool_name))
+    const asked = speech()
+    const call = [...rt.calls].find(c => c.asked === null && isCallAsked(c.input, e.tool_name, e.tool_input))
+    if (call) call.asked = asked
+    void background($, rt, 'permission', onPermission($, rt, e.tool_name, asked))
     return next(e)
   }).catch(($, e, next) => next(e))
 

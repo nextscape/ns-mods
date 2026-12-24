@@ -39,6 +39,9 @@ export type WorldOptions = {
   // How long a clip plays, in real ms, to see clips overlap or not.
   playMs?: number
   now?: number
+  // Awaited while a clip plays, and while a tool runs.
+  onPlay?: (argv: readonly string[]) => Promise<void>
+  onTool?: (e: { tool: string }) => Promise<void> | undefined
   // Added to VOICE_NOTIFY_HOME and OS.
   env?: Record<string, string>
 }
@@ -231,6 +234,7 @@ export function world(on: On, opts: WorldOptions = {}): World {
       w.maxPlaying = Math.max(w.maxPlaying, playing)
       try {
         if (opts.playMs) await delay(opts.playMs)
+        await opts.onPlay?.(argv)
       } finally {
         playing--
       }
@@ -254,7 +258,10 @@ export function world(on: On, opts: WorldOptions = {}): World {
   on('classic.Notification', async () => ({}) as never)
   on('classic.TaskCompleted', async () => ({}) as never)
   on('classic.Stop', async () => ({}) as never)
-  on('tool.call', async () => ({ result: '' }) as never)
+  on('tool.call', async ($, e) => {
+    await opts.onTool?.(e)
+    return { result: '' } as never
+  })
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
   on('command.register', async ($, e) => {
     w.commands.push(e.name)

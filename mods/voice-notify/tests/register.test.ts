@@ -393,6 +393,76 @@ describe('voice-notify', () => {
     expect(log(w)).toMatch(/コマンド実行の許可待ちです。/)
   })
 
+  // Plays the clip whose path matches, doing `act` while it plays.
+  const during = (clip: RegExp, act: () => unknown) => async (argv: readonly string[]) => {
+    if (clip.test(argv.at(-1) ?? '')) await act()
+  }
+
+  test('the next request drops the body of the turn before; the clip playing is left to end', async ($, on) => {
+    let moved = false
+    const next = async () => {
+      if (moved) return
+      moved = true
+      await $.prompt.submit({ text: '次はこれ', origin: { kind: 'composer' } } as never)
+    }
+    const w = setup(on, { onPlay: during(/stop[\\/]done[\\/]01\.wav$/, next) })
+    await turn($)
+    await settle(w)
+    expect(spoke(w)).toEqual(['phrases/metan/stop/done'])
+    expect(log(w)).toMatch(/取り消し: 次の依頼が来た/)
+    expect(log(w).match(/取り消し/g)).toHaveLength(1)
+    // The turn after is read as ever.
+    await turn($)
+    await settle(w)
+    expect(spoke(w)).toHaveLength(3)
+  })
+
+  test('a notice drops nothing, and the next request does not drop a subagent report', async ($, on) => {
+    const w = setup(on, {
+      agents: [{ id: 'a1', description: '調査', type: 'Explore', status: 'completed' }],
+      onPlay: during(/stop[\\/]done[\\/]01\.wav$/, () => $.prompt.submit({ text: '<task-notification>x', origin: { kind: 'task-notification' } } as never)),
+    })
+    await turn($)
+    await settle(w)
+    expect(spoke(w)).toHaveLength(2)
+    const report = turn($, { agentId: 'a1' })
+    await $.prompt.submit({ text: '次はこれ', origin: { kind: 'composer' } } as never)
+    await report
+    await settle(w)
+    expect(spoke(w)).toHaveLength(3)
+  })
+
+  test('a permission request is dropped once its call ends, and not when another call does', async ($, on) => {
+    const ask = async (command: string, other: boolean) => {
+      let end!: () => void
+      ended = new Promise<void>(resolve => (end = resolve))
+      const call = $.tool.call({ tool: 'Bash', command } as never)
+      await delay(5)
+      atPhrase = async () => {
+        if (other) await $.tool.call({ tool: 'Read', file_path: 'x' } as never)
+        else {
+          end()
+          await call
+        }
+      }
+      await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command } } as never)
+      for (let i = 0; i < 5; i++) {
+        await delay(5)
+        await settle(w)
+      }
+      end()
+      await call
+    }
+    let ended: Promise<void> = Promise.resolve()
+    let atPhrase: () => Promise<void> = async () => undefined
+    const w = setup(on, { onTool: e => (e.tool === 'Bash' ? ended : undefined), onPlay: during(/permission[\\/]01\.wav$/, () => atPhrase()) })
+    await ask('ls', false)
+    expect(spoke(w)).toEqual(['phrases/metan/permission'])
+    expect(log(w)).toMatch(/取り消し: 許可待ちが終わった/)
+    await ask('pwd', true)
+    expect(spoke(w)).toHaveLength(3)
+  })
+
   test('idle is silent while a subagent runs or the main loop works; other notices play their phrase', async ($, on) => {
     const w = setup(on, { agents: [{ id: 'a1', description: '調査', type: 'Explore', status: 'running' }] })
     await $.classic.Notification({ message: 'waiting', notification_type: 'idle_prompt' } as never)

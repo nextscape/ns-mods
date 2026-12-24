@@ -10,6 +10,7 @@ import {
   permissionText,
   pickFor,
   inFlight,
+  isCallAsked,
   isOwnTurn,
   originOf,
   planStop,
@@ -223,6 +224,15 @@ describe('decide', () => {
     expect(noticeKind('quota_auto_resume_fired')).toBe('notification')
     expect(noticeKind('permission_prompt')).toBeNull()
     expect(noticeKind('something_new')).toBeNull()
+  })
+
+  test('isCallAsked matches a permission request to its call by the tool and its arguments', () => {
+    // The shapes 2.1.358 sends (seen 2026-12-24).
+    const call = { command: 'touch b.txt', description: 'x', tool: 'Bash', tool_use_id: 'toolu_1' }
+    expect(isCallAsked(call, 'Bash', { command: 'touch b.txt', description: 'x' })).toBe(true)
+    expect(isCallAsked(call, 'Bash', { command: 'touch c.txt', description: 'x' })).toBe(false)
+    expect(isCallAsked(call, 'Read', { command: 'touch b.txt' })).toBe(false)
+    expect(isCallAsked(call, 'Bash', undefined)).toBe(false)
   })
 
   test('choosePhrase avoids the previous pick unless it is the only one', () => {

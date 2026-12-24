@@ -207,6 +207,13 @@ export function permissionText(cfg: Config, toolName: string): string {
   return label.endsWith('待ち') ? `${label}です。` : `${label}の許可待ちです。`
 }
 
+// Whether a tool.call (its arguments beside `tool`, `tool_use_id` and the like)
+// is the call a permission request asks about, which names no id.
+export function isCallAsked(call: Readonly<Record<string, unknown>>, toolName: string, toolInput: unknown): boolean {
+  if (call.tool !== toolName || typeof toolInput !== 'object' || toolInput === null) return false
+  return Object.entries(toolInput).every(([k, v]) => JSON.stringify(call[k]) === JSON.stringify(v))
+}
+
 export type NoticeKind = 'idle' | 'permission' | 'notification'
 
 // permission_prompt is read from classic.PermissionRequest, which names the
