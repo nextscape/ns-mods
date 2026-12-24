@@ -20,7 +20,7 @@ export function modelClassOf(name: string | null): 1 | 2 | 3 | null {
   if (n === 'haiku') return 1
   if (n === 'sonnet') return 2
   if (n === 'opus' || n === 'fable') return 3
-  return n.startsWith('claude-') ? modelClass(n) : null
+  return modelClass(n)
 }
 
 // `from` is the model that answered the main loop last.

@@ -11,7 +11,9 @@ import type { SubKind, Weight } from './sub-route'
 // Records: one JSON line per record. No request, description,
 // label or answer text: the transcript's row uuids lead back to them.
 
-export const PART_LIMIT = 3_500_000
+// A part's size in characters. The whole part is written again on each record
+// (fs.write has no append), so it is kept small; a session goes on in the next.
+export const PART_LIMIT = 256_000
 
 export type Common = { v: 1; at: string; session: string; turn: string | null; qr: string | null; tune: string | null }
 export type Tokens = { input: number; output: number; cacheRead: number }

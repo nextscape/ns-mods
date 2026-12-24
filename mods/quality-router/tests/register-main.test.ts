@@ -324,6 +324,15 @@ describe('A: main-loop effort', () => {
     expect(sent.map(s => s.effort)).toEqual(['medium', 'xhigh'])
   })
 
+  test('a floor above the ceiling, or a ceiling below the floor, is refused', async ($, on) => {
+    world(on, [])
+    await run($, 'ceiling high')
+    expect((await run($, 'floor max')).text).toContain('変えませんでした')
+    await run($, 'floor high')
+    expect((await run($, 'ceiling medium')).text).toContain('現在 floor high / ceiling high')
+    expect((await run($, '')).text).toContain('- 本体の段階: floor high / ceiling high')
+  })
+
   test('floor and ceiling bound the level', async ($, on) => {
     const { sent } = world(on, ['medium', 'max'])
     await run($, 'floor high')
@@ -649,6 +658,12 @@ describe('A: paused while effort-router is registered', () => {
 })
 
 describe('A: main model guard', () => {
+  test("a top model under a provider's id is left as it is", async ($, on) => {
+    const seen = world(on, ['high'], { store: GUARD_ON })
+    await turn($, LONG, { model: 'us.anthropic.claude-opus-5-5-v1:0' })
+    expect(seen.sent.map(s => s.model)).toEqual(['us.anthropic.claude-opus-5-5-v1:0'])
+  })
+
   test('a Sonnet main request goes out on the top model', async ($, on) => {
     const { sent } = world(on, ['high', 'high', 'high'], { store: GUARD_ON })
     await turn($, LONG, { model: 'claude-sonnet-5-5' })

@@ -259,6 +259,21 @@ function optionsOf(src: string, arg: Token[] | undefined): OptionsInfo {
   return { kind: 'object', entries, spreads }
 }
 
+// The code inside a template literal's `${…}` parts, which runs too.
+function expressionsOf(template: string): string[] {
+  const out: string[] = []
+  let i = 1
+  while (i < template.length) {
+    if (template[i] === '\\') i += 2
+    else if (template[i] === '$' && template[i + 1] === '{') {
+      const end = skipExpression(template, i + 2)
+      out.push(template.slice(i + 2, end - 1))
+      i = end
+    } else i += 1
+  }
+  return out
+}
+
 export function scanAgentCalls(src: string): AgentCall[] {
   const toks = tokenize(src)
   const calls: AgentCall[] = []
@@ -266,6 +281,12 @@ export function scanAgentCalls(src: string): AgentCall[] {
     const t = toks[i]!
     const before = toks[i - 1]
     const after = toks[i + 1]
+    if (t.kind === 'template') {
+      for (const code of expressionsOf(t.text)) {
+        for (const call of scanAgentCalls(code)) calls.push({ ...call, ordinal: calls.length + 1 })
+      }
+      continue
+    }
     if (t.kind !== 'ident' || t.text !== 'agent') continue
     if (after?.kind !== 'punct' || after.text !== '(') continue
     if (before?.kind === 'punct' && (before.text === '.' || before.text === '?.')) continue

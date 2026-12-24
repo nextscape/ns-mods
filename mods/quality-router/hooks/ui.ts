@@ -55,6 +55,7 @@ export const TEXT = {
   feedbackSaved: (dir: 'up' | 'down', target: 'main' | 'sub') =>
     `記録しました：直前の${target === 'sub' ? '子' : '本体ターン'}の判定は「${dir === 'up' ? '浅すぎた' : '重すぎた'}」`,
   feedbackNoTarget: (target: 'main' | 'sub') => `直前の${target === 'sub' ? '子' : '本体ターン'}がまだないため、記録しませんでした`,
+  boundsCross: (floor: string, ceiling: string) => `下限は上限以下にしてください（現在 floor ${floor} / ceiling ${ceiling}）。変えませんでした`,
   unknown: (arg: string) => `「${arg}」は使えません。${USAGE}`,
 }
 

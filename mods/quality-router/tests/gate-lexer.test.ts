@@ -74,6 +74,11 @@ describe('gate-lexer', () => {
     expect(optionKeys("agent('p', opts)")).toEqual(['dynamic'])
   })
 
+  test('a call inside a template literal is found; text that only looks like one is not', () => {
+    const src = "const x = `agent('no') ${await agent('a', { label: 'chore:a', effort: 'low' })} ${`${agent('b')}`} \\${agent('no')}`; agent('c')"
+    expect(scanAgentCalls(src).map(call => [call.ordinal, call.options.kind])).toEqual([[1, 'object'], [2, 'none'], [3, 'none']])
+  })
+
   test('calls are numbered from 1 in source order', () => {
     const calls = scanAgentCalls("agent('a', { label: 'light:a', effort: 'low' }); agent('b', { label: 'work:b', effort: 'high' })")
     expect(calls.map(call => call.ordinal)).toEqual([1, 2])

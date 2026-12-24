@@ -75,6 +75,8 @@ describe('levels', () => {
     expect(isTopFamily('claude-fable-5-1')).toBe(true)
     expect(isTopFamily('claude-mythos-5-1')).toBe(true)
     expect(isTopFamily('opus')).toBe(true)
+    expect(isTopFamily('us.anthropic.claude-opus-5-5-v1:0')).toBe(true)
+    expect(isTopFamily('us.anthropic.claude-sonnet-5-5-v1:0')).toBe(false)
     expect(isTopFamily('claude-sonnet-5-5')).toBe(false)
     expect(isTopFamily('claude-haiku-4-5')).toBe(false)
   })

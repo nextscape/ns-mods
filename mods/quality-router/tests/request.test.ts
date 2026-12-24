@@ -190,6 +190,9 @@ describe('request', () => {
     expect(picked('OK', options)).toBe(null)
     expect(picked('2で、テストも追加して', options)).toBe(null)
     expect(picked('2', [])).toBe(null)
+    // May as well decline it.
+    expect(picked('2はいいです', options)).toBe(null)
+    expect(picked('2でいいです', options)?.map(one => one.key)).toEqual(['2'])
   })
 
   test('an answer asks when it offers options or ends with a question', () => {

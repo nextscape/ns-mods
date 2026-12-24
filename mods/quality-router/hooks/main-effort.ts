@@ -62,7 +62,8 @@ export function levelOf(label: string | undefined): Level | undefined {
 // Code and stack traces become markers: the signal stays, the tokens go.
 export function compact(text: string): string {
   return text
-    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang: string, body: string) => {
+    .replace(/\r\n?/g, '\n')
+    .replace(/```[ \t]*([^\s`]*)[^\n`]*\n([\s\S]*?)```/g, (_, lang: string, body: string) => {
       const lines = body.split('\n').filter(Boolean).length
       return `[code${lang ? `: ${lang}` : ''} ${lines} lines]`
     })

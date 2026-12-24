@@ -323,7 +323,7 @@ async function record($: EngineInterface, ctx: Ctx, turn: string | null, body: R
     sink.announce = false
     for (const b of bodies) {
       const line = JSON.stringify({ ...common(at, sink.session, b.kind === 'session' ? null : turn, ctx.build.version), ...b } as QrRecord)
-      // One read or write is at most 4 MiB: a long session goes on in a new part.
+      // A long session goes on in a new part (PART_LIMIT).
       if (sink.lines.length > 0 && sink.size + line.length + 1 > PART_LIMIT) {
         sink.part += 1
         sink.path = recordPath(sink.home, sink.startedAt, sink.session, sink.part)
@@ -785,6 +785,9 @@ async function runCommand($: EngineInterface, ctx: Ctx, raw: string): Promise<st
     case 'floor':
     case 'ceiling':
       if (!isLevel(arg)) return TEXT.unknown(trimmed)
+      if (verb === 'floor' ? rank(arg) > rank(ctx.settings.ceiling) : rank(arg) < rank(ctx.settings.floor)) {
+        return TEXT.boundsCross(ctx.settings.floor, ctx.settings.ceiling)
+      }
       await set($, ctx, verb, arg)
       break
     case 'top':

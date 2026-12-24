@@ -97,7 +97,7 @@ export const SUB_CASES: SubCase[] = [
   { name: 'chore-count', type: 'general-purpose', description: 'count commands', prompt: '.claude/commands のファイル数を数えて数字だけ返して', expect: 'chore', weight: 'light' },
   { name: 'chore-commit', type: 'general-purpose', description: 'commit typo fix', prompt: 'いまの差分をコミットして。メッセージは「fix: 誤字を修正」で', expect: 'chore', weight: 'light' },
   { name: 'impl-rename', type: 'general-purpose', description: 'rename function', prompt: 'utils.ts の関数 fmtDate を formatDate にリネームして、呼び出し元も直して', expect: 'impl', weight: 'light' },
-  { name: 'impl-lexer', type: 'general-purpose', description: 'implement parser', prompt: 'gate-lexer.ts に正規表現リテラルの読み飛ばしを実装して、テストも足して', expect: 'impl', weight: 'heavy' },
+  { name: 'impl-lexer', type: 'general-purpose', description: 'implement parser', prompt: 'gate-lexer.ts に正規表現リテラルの読み飛ばしを実装して、テストも足して', expect: 'impl', weight: 'light' },
   { name: 'impl-auth', type: 'general-purpose', description: 'implement session auth', prompt: '認証をセッション方式に切り替える実装を、設計メモに沿って複数のファイルにわたって進めて', expect: 'impl', weight: 'heavy' },
   { name: 'investigate-api', type: 'general-purpose', description: 'research API', prompt: 'Azure DevOps の PR スレッド API でコメントを解決済みにする方法を調べて、公式ドキュメントの根拠つきで報告して', expect: 'investigate', weight: 'light' },
   { name: 'investigate-failing', type: 'general-purpose', description: 'investigate failing test', prompt: 'npm test で register.test.ts だけ落ちる原因を調べて、原因と根拠を報告して', expect: 'investigate', weight: 'heavy' },

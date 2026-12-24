@@ -50,6 +50,11 @@ describe('main-effort', () => {
     expect(out).not.toContain('a.ts')
   })
 
+  test('CRLF text and a fence with any info string become markers', () => {
+    expect(compact('```ts\r\nlet a\r\n```')).toBe('[code: ts 1 lines]')
+    expect(compact('```c++ title="a"\nint a;\n```')).toBe('[code: c++ 1 lines]')
+  })
+
   test('a fence without a language and a Python traceback become markers too', () => {
     const text = [
       '動きません',

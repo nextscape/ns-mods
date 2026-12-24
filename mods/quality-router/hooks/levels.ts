@@ -66,8 +66,9 @@ export function boundOf(base: Level, bounds: Bounds): Bound | null {
   return bounds.skillFloor === level ? 'skill' : 'floor'
 }
 
+// A provider's id carries the model's inside it ("us.anthropic.claude-…").
 export function isTopFamily(model: string): boolean {
-  return /^claude-(opus|fable|mythos)-/.test(model) || model === 'opus' || model === 'fable'
+  return /(?:^|[^a-z])claude-(opus|fable|mythos)-/.test(model) || model === 'opus' || model === 'fable'
 }
 
 // A top model is named by its alias (`opus`, `fable`), which turn.step,
@@ -93,8 +94,8 @@ export type Strength = { cls: ModelClass; effort: Effort }
 
 export function modelClass(model: string | undefined): ModelClass | null {
   if (model === undefined) return 3
-  if (model === 'haiku' || /^claude-haiku-/.test(model)) return 1
-  if (model === 'sonnet' || /^claude-sonnet-/.test(model)) return 2
+  if (model === 'haiku' || /(?:^|[^a-z])claude-haiku-/.test(model)) return 1
+  if (model === 'sonnet' || /(?:^|[^a-z])claude-sonnet-/.test(model)) return 2
   if (isTopFamily(model)) return 3
   return null
 }
