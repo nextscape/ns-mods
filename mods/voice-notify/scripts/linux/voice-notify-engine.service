@@ -5,7 +5,7 @@ Description=VOICEVOX ENGINE for voice-notify (Claude Code)
 
 [Service]
 WorkingDirectory={{DIR}}
-ExecStart="{{RUN}}"
+ExecStart="{{RUN}}" --port {{PORT}}
 Restart=on-failure
 
 [Install]

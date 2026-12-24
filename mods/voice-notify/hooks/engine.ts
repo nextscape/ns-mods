@@ -111,11 +111,16 @@ export async function findEngine($: EngineInterface, cfg: Config, os: Os): Promi
 // On Windows start-engine.ps1 waits for the engine and answers by its exit
 // code. Elsewhere the engine starts detached and this waits for it to answer.
 export async function startEngine($: EngineInterface, cfg: Config, os: Os, exe: string): Promise<boolean> {
-  const r = await run($, startArgv(os, $.plugin.root, exe), { timeoutMs: 90_000 })
+  const r = await run($, startArgv(os, $.plugin.root, exe, cfg.enginePort), { timeoutMs: 90_000 })
   if (os === 'windows') return r.exitCode === 0
-  // The first start loads the models, which takes some ten seconds.
+  return waitEngine($, cfg.enginePort)
+}
+
+// Whether the engine answers within a minute. The first start loads the
+// models, which takes some ten seconds.
+export async function waitEngine($: EngineInterface, port: number): Promise<boolean> {
   for (let i = 0; i < 60; i++) {
-    if (await engineVersion($, cfg.enginePort)) return true
+    if (await engineVersion($, port)) return true
     await $.clock.sleep(1000)
   }
   return false

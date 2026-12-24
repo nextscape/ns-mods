@@ -2,7 +2,9 @@
 # Checks play.sh's lock (runs in the macOS and Linux CI, and in Git Bash).
 #   sh tests/posix/test-play-lock.sh
 # 1. Two clips started together do not overlap.  2. A stale lock that cannot be
-# removed is waited out, and the clip still plays (nothing hangs).
+# removed is waited out, and the clip still plays (nothing hangs).  3. A play.sh
+# told to stop takes its lock with it; one killed outright leaves a lock the
+# next clip does not wait for.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 play="$here/../../scripts/posix/play.sh"
@@ -39,5 +41,20 @@ while kill -0 "$pid" 2>/dev/null && [ "$took" -lt 90 ]; do sleep 1; took=$((took
 if kill -0 "$pid" 2>/dev/null; then kill "$pid"; echo "NG   a lock that cannot be removed: still running after 90 seconds"; fail=1
 elif [ "$took" -le 60 ] && grep -q "end c" "$work/events"; then echo "ok   a lock that cannot be removed: played after ${took} seconds"
 else echo "NG   a lock that cannot be removed: ${took} seconds (it should play within 60)"; fail=1; fi
+
+# Told to stop, or killed, while its clip plays.
+printf '#!/bin/sh\nexec sleep 5\n' > "$work/long"; chmod +x "$work/long"
+for sig in TERM KILL; do
+  sh "$play" "$work/lock$sig" "$work/long" d &
+  pid=$!
+  sleep 1
+  kill -s "$sig" "$pid"; wait "$pid" 2>/dev/null
+  if [ "$sig" = TERM ] && [ -e "$work/lock$sig" ]; then echo "NG   TERM left the lock"; fail=1; fi
+  from=$(date +%s)
+  sh "$play" "$work/lock$sig" "$work/player" "$sig"
+  took=$(($(date +%s) - from))
+  if [ "$took" -le 8 ] && [ ! -e "$work/lock$sig" ]; then echo "ok   after $sig the next clip played in ${took} seconds"
+  else echo "NG   after $sig the next clip took ${took} seconds"; fail=1; fi
+done
 
 exit "$fail"

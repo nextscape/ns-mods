@@ -63,7 +63,7 @@ describe('voice-notify commands', () => {
     expect(synths(w)).toHaveLength(0)
   })
 
-  test('voice toggles mute, announcing before it mutes and after it unmutes', async ($, on) => {
+  test('voice toggles mute, announcing both', async ($, on) => {
     const w = setup(on, { files: { [`${ROOT}/phrases/metan/mute/01.wav`]: 'w', [`${ROOT}/phrases/metan/unmute/01.wav`]: 'w' } })
     expect(await run($, 'voice-notify', 'off')).toBe('音声通知: 停止しました')
     expect(w.files.has(`${ROOT}/state/mute`)).toBe(true)
@@ -72,6 +72,41 @@ describe('voice-notify commands', () => {
     expect(w.played.map(p => p.split('/').slice(-2, -1)[0])).toEqual(['mute', 'unmute'])
     expect(await run($, 'voice-notify', 'status')).toBe('手動ミュート: OFF\nマイク使用中の自動ミュート: 無効\n話者: 最終 めたん / 中間 ずんだもん / 話速: 1.3\nクレジット: VOICEVOX:四国めたん、VOICEVOX:ずんだもん')
     expect(await run($, 'voice-notify', 'loud')).toMatch(/^知らない引数です: loud。使い方: \/voice-notify \[on\|off\|status\]/)
+  })
+
+  test('off is in effect before it is announced', async ($, on) => {
+    let muted: boolean | undefined
+    const w: World = setup(on, {
+      files: { [`${ROOT}/phrases/metan/mute/01.wav`]: 'w' },
+      run: argv => {
+        if (/mute[\\/]01\.wav$/.test(argv.at(-1) ?? '')) muted = w.files.has(`${ROOT}/state/mute`)
+        return undefined
+      },
+    })
+    await run($, 'voice-notify', 'off')
+    expect(muted).toBe(true)
+  })
+
+  test('the toggle is not announced in a call', async ($, on) => {
+    let inCall = true
+    const w = setup(on, {
+      config: { ...PHRASE_USER, mute: { whenMicInUse: true } },
+      files: { [`${ROOT}/phrases/metan/mute/01.wav`]: 'w', [`${ROOT}/phrases/metan/unmute/01.wav`]: 'w' },
+      run: a => (a[0] === 'reg' && inCall ? { stdout: 'HKEY_CURRENT_USER\\x\\Teams\n    LastUsedTimeStart    REG_QWORD    0x1\n    LastUsedTimeStop    REG_QWORD    0x0\n' } : undefined),
+    })
+    expect(await run($, 'voice-notify', 'off')).toBe('音声通知: 停止しました')
+    expect(w.files.has(`${ROOT}/state/mute`)).toBe(true)
+    expect(w.played).toEqual([])
+    inCall = false
+    await run($, 'voice-notify', 'on')
+    expect(w.played).toHaveLength(1)
+  })
+
+  test('VOICE_NOTIFY_SUPPRESS=1: the toggle works, unannounced', async ($, on) => {
+    const w = setup(on, { env: { VOICE_NOTIFY_SUPPRESS: '1' }, files: { [`${ROOT}/phrases/metan/mute/01.wav`]: 'w' } })
+    await run($, 'voice-notify', 'off')
+    expect(w.files.has(`${ROOT}/state/mute`)).toBe(true)
+    expect(w.played).toEqual([])
   })
 
   test('setup with an unknown argument does nothing', async ($, on) => {
@@ -102,7 +137,7 @@ describe('voice-notify commands', () => {
     expect([...w.files.keys()].some(k => /state\/(turns|summaries)\/|plugin-root/.test(k))).toBe(false)
   })
 
-  test('setup force removes every wav in the phrase folders, stale ones too, before remaking', async ($, on) => {
+  test('setup force removes every wav in the phrase folders, stale ones too', async ($, on) => {
     // force after the wording went from six to two: 03-06.wav left behind would
     // keep saying phrases that are gone.
     const stale: Record<string, string> = {}
@@ -140,12 +175,28 @@ describe('voice-notify commands', () => {
   })
 
   test('setup force remakes every phrase; a failed run leaves no stamp', async ($, on) => {
-    const w = setup(on, { run: a => (a[0] === 'curl.exe' && a[1] === '-s' ? { exitCode: 22, stderr: 'HTTP 500' } : undefined) })
+    const old = `${ROOT}/phrases/metan/stop/done/01.wav`
+    const w = setup(on, { files: { [old]: 'old' }, run: a => (a[0] === 'curl.exe' && a[1] === '-sS' ? { exitCode: 22, stderr: 'HTTP 500' } : undefined) })
     await run($, 'voice-notify', 'setup force')
     await settle(w)
     expect(synths(w)).toHaveLength(14)
     expect(w.files.has(`${ROOT}/state/phrases-stamp`)).toBe(false)
+    // The old ones go on playing.
+    expect(w.files.get(old)).toBe('old')
     expect(w.files.get(`${ROOT}/notify.log`)).toMatch(/WARN phrases +生成 0 件 \/ 既存流用 0 件 \/ 失敗 14 件/)
+  })
+
+  test('a setup force cut short is finished by the next session, from where it stopped', async ($, on) => {
+    const jobs = phraseJobs(PHRASE_CFG, ROOT)
+    const remake = jobsStamp(jobs, PHRASE_CFG)
+    const w = setup(on, {
+      files: { ...Object.fromEntries(jobs.map(j => [j.path, 'old'])), [`${ROOT}/state/phrases-progress`]: JSON.stringify({ done: 10, total: 14, remake, failed: 0 }) },
+      now: 10_000_000,
+    })
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: ROOT } as never)
+    await settle(w)
+    expect(synths(w)).toHaveLength(4)
+    expect(w.files.get(`${ROOT}/state/phrases-stamp`)).toBe(remake)
   })
 
   test('doctor only reports: nothing is removed or synthesized', async ($, on) => {
@@ -180,7 +231,7 @@ describe('voice-notify commands', () => {
     const w = setup(on, { os: 'macos', env: { HOME: '/Users/u' }, files: { [app]: 'x' }, run: a => (a[0] === 'id' ? { stdout: '501\n' } : undefined) })
     const out = await run($, 'voice-notify', 'setup')
     const plist = '/Users/u/Library/LaunchAgents/jp.nextscape.voice-notify.engine.plist'
-    expect(w.files.get(plist)).toBe(`<string>jp.nextscape.voice-notify.engine</string><string>${app}</string><string>/Applications/VOICEVOX.app/Contents/Resources/vv-engine</string>`)
+    expect(w.files.get(plist)).toBe(`<string>jp.nextscape.voice-notify.engine</string><string>${app}</string><string>50021</string><string>/Applications/VOICEVOX.app/Contents/Resources/vv-engine</string>`)
     expect(w.runs).toContainEqual(['launchctl', 'bootstrap', 'gui/501', plist])
     expect(out).toMatch(/OK   launchd: /)
     expect(out).toMatch(/ホットキーは Windows だけです/)
@@ -189,12 +240,32 @@ describe('voice-notify commands', () => {
     expect(w.files.has(plist)).toBe(false)
   })
 
+  test('macOS: setup force leaves the running engine alone; a new port restarts it before the phrases are made', async ($, on) => {
+    const app = '/Applications/VOICEVOX.app/Contents/Resources/vv-engine/run'
+    const w = setup(on, { os: 'macos', env: { HOME: '/Users/u' }, files: { [app]: 'x' }, run: a => (a[0] === 'id' ? { stdout: '501\n' } : undefined) })
+    const did = (verb: string) => w.runs.findIndex(a => a[0] === 'launchctl' && a[1] === verb)
+    await run($, 'voice-notify', 'setup')
+    await settle(w)
+    w.runs.length = 0
+    await run($, 'voice-notify', 'setup force')
+    await settle(w)
+    expect(synths(w)).toHaveLength(14)
+    expect([did('bootout'), did('bootstrap')]).toEqual([-1, -1])
+    w.files.set(`${ROOT}/config.json`, JSON.stringify({ ...PHRASE_USER, enginePort: 50022 }))
+    w.runs.length = 0
+    await run($, 'voice-notify', 'setup force')
+    await settle(w)
+    expect(did('bootout')).toBeGreaterThan(-1)
+    expect(did('bootstrap')).toBeGreaterThan(did('bootout'))
+    expect(w.runs.findIndex(a => a[0] === 'curl')).toBeGreaterThan(did('bootstrap'))
+  })
+
   test('Linux: setup writes the unit and enables it; doctor reads it; remove disables and deletes it', async ($, on) => {
     const exe = '/home/u/VOICEVOX/vv-engine/run'
     const w = setup(on, { os: 'linux', env: { HOME: '/home/u' }, files: { [exe]: 'x' }, run: a => (a[2] === 'is-enabled' ? { stdout: 'enabled\n' } : undefined) })
     await run($, 'voice-notify', 'setup')
     const unit = '/home/u/.config/systemd/user/voice-notify-engine.service'
-    expect(w.files.get(unit)).toBe(`WorkingDirectory=/home/u/VOICEVOX/vv-engine\nExecStart="${exe}"\n`)
+    expect(w.files.get(unit)).toBe(`WorkingDirectory=/home/u/VOICEVOX/vv-engine\nExecStart="${exe}" --port 50021\n`)
     expect(w.runs).toContainEqual(['systemctl', '--user', 'enable', '--now', 'voice-notify-engine.service'])
     expect(await run($, 'voice-notify', 'doctor')).toMatch(/OK   ログオン時起動（systemd）: enabled/)
     await run($, 'voice-notify', 'remove')

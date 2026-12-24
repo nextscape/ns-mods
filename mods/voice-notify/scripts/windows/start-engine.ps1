@@ -39,7 +39,7 @@ if (-not $EnginePath -or -not (Test-Path -LiteralPath $EnginePath)) {
 }
 
 Say "INFO" "ENGINE を起動する: $EnginePath"
-Start-Process -FilePath $EnginePath -WorkingDirectory (Split-Path -Parent $EnginePath) -WindowStyle Hidden
+Start-Process -FilePath $EnginePath -ArgumentList "--port", "$Port" -WorkingDirectory (Split-Path -Parent $EnginePath) -WindowStyle Hidden
 # The first start loads the models, which takes some ten seconds
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Seconds 1

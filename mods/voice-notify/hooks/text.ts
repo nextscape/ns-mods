@@ -10,13 +10,14 @@ export type ReadingConfig = Pick<SpeechConfig, 'readings' | 'aloneReadings' | 'l
 // the matches are not always the whole text up to the last one's end.
 const SENTENCE = /[^。！？!?]{1,200}[。！？!?]/g
 
-// Drops what does not read aloud: code blocks, tables, link targets, URLs.
+// Drops what does not read aloud: code blocks, tables, link targets, URLs. A
+// URL ends where Japanese begins: no space need come between them.
 function stripMarkup(t: string): string {
   return t
     .replace(/```[\s\S]*?```/g, '')
     .replace(/^\s*\|.*$/gm, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, '')
+    .replace(/https?:\/\/[^\s<>"'`)\]\u0080-\uffff]+/g, '')
 }
 
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim()
@@ -47,6 +48,12 @@ export function pickSentence(txt: string, opt: { shortMax: number; twoMax: numbe
   return s1
 }
 
+// A word for trouble that only names a thing (エラー処理, 失敗時), or counts
+// none of it (失敗は0件, 0件の失敗). エラーログが出ています and エラーコード1
+// tell of a real one.
+const TROUBLE_NAME = /(?:(?:エラー|例外)の?(?:ハンドリング|ハンドラ|処理|メッセージ|ログ|文言|表示|画面|コード(?!\s*[0-9０-９])|クラス|型|系|ケース|時|通知|判定)|失敗(?:時|通知|判定))(?![がも][^。]{0,6}(?:出|表示|残))/g
+const TROUBLE_NONE = /(?:失敗|エラー|不具合|例外|問題)(?:件数|数)?[はがも:：]?\s*(?:[0０](?![0-9０-９.．])|ゼロ)\s*[件個]?|(?<![0-9０-９.,．，])[0０]\s*[件個]の?(?:失敗|エラー|不具合|例外|問題)/g
+
 // The kind of answer, which picks the phrase that leads it, from its last two
 // sentences only: "当初はエラーで停止していました。…修正して全件通っています。"
 // is not trouble.
@@ -64,12 +71,14 @@ export function stopCase(txt: string): StopCase {
   const tail = parts.slice(-2).join('') || t
   if (/[?？]\s*$/.test(tail)) return 'ask'
   if (/(ますか|ましょうか|でしょうか|いかがですか|どうしますか|どうするか)[。．!！?？]?\s*$/.test(tail)) return 'ask'
-  if (/(ご判断|ご確認ください|お選びください|お決めください|ご指示|どちらに|どちらで|番号で|教えてください|よろしいですか|いかがでしょう)/.test(tail)) return 'ask'
+  if (/((?:ご判断|ご指示)(?!どおり|通り|のとおり|の通り|いただい|頂い|に従|に沿|に基づ|を受け|を反映|のあった)|ご確認ください|お選びください|お決めください|どちら[にで](?!も)|番号で|教えてください|よろしいですか|いかがでしょう)/.test(tail)) return 'ask'
   // A problem said to be solved is struck out before looking for one that is
   // not ("エラーを修正しました" is done). So is one said not to be there
   // ("エラーはありませんでした"), each on its own: another that is there
   // still counts. "エラーがなくなりません" is not such a one.
   const chk = tail
+    .replace(TROUBLE_NAME, '')
+    .replace(TROUBLE_NONE, '')
     .replace(/(失敗|エラー|不具合|例外|問題)[をがはも]?[^。]{0,8}?(修正|解決|直し|直り|対処|復旧|解消|通るように)/g, '')
     .replace(/(失敗|エラー|不具合|例外|問題)[はもが]?((なく|無く)(?!な)|ありません|なし|無し|出ていません|出ません|起きていません|起きません|発生していません|発生しません|見つかりません|見つかっていません|していません|しません)/g, '')
   if (/(失敗|エラー|不具合|例外|できませんでした|できていません|通りません|落ちて|未解決|解決していません|原因が分から|うまくいかな|うまくいっていません)/.test(chk)) return 'trouble'

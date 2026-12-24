@@ -8,6 +8,8 @@
   <key>ProgramArguments</key>
   <array>
     <string>{{RUN}}</string>
+    <string>--port</string>
+    <string>{{PORT}}</string>
   </array>
   <key>WorkingDirectory</key>
   <string>{{DIR}}</string>

@@ -106,8 +106,8 @@ export const PHRASE_CFG = resolveConfig(PHRASE_USER)
 
 // The plugin's own files (under $.plugin.root), answered by the end of the path.
 const SHIPPED: Record<string, string> = {
-  '/scripts/macos/voice-notify-engine.plist': '<string>{{LABEL}}</string><string>{{RUN}}</string><string>{{DIR}}</string>',
-  '/scripts/linux/voice-notify-engine.service': 'WorkingDirectory={{DIR}}\nExecStart="{{RUN}}"\n',
+  '/scripts/macos/voice-notify-engine.plist': '<string>{{LABEL}}</string><string>{{RUN}}</string><string>{{PORT}}</string><string>{{DIR}}</string>',
+  '/scripts/linux/voice-notify-engine.service': 'WorkingDirectory={{DIR}}\nExecStart="{{RUN}}" --port {{PORT}}\n',
 }
 
 export function world(on: On, opts: WorldOptions = {}): World {
@@ -124,6 +124,8 @@ export function world(on: On, opts: WorldOptions = {}): World {
   const w: World = { files, mtimes, runs: [], fetches: [], asks: [], played: [], maxPlaying: 0, inputs: [], commands: [], registrations: [], agents: opts.agents ?? [], clock }
   const engine = opts.engine ?? true
   let playing = 0
+  // Whether launchd holds the engine's job.
+  let launchd = false
   const players = opts.linuxPlayers ?? ['pw-play']
   const ok = (r: RunResult = {}) => ({
     value: { exitCode: r.exitCode ?? 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -194,6 +196,11 @@ export function world(on: On, opts: WorldOptions = {}): World {
       if (argv[1] === '--version') return ok({ stdout: 'curl 8.0.0\n' }) as never
       if (!engine) return ok({ exitCode: 7, stderr: 'Failed to connect' }) as never
       put(argv[argv.indexOf('-o') + 1]!, 'RIFF-fake-wav')
+      return ok() as never
+    }
+    if (cmd === 'launchctl') {
+      if (argv[1] === 'print') return ok({ exitCode: launchd ? 0 : 113 }) as never
+      launchd = argv[1] === 'bootstrap'
       return ok() as never
     }
     // mv -f -- <from> <to>, or move.ps1 with the two paths on stdin.

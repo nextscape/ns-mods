@@ -86,6 +86,34 @@ describe('text', () => {
     for (const [want, text] of cases) expect([text, stopCase(text)]).toEqual([text, want])
   })
 
+  test('stopCase: a word that only names a thing, or counts none, is neither trouble nor a question', () => {
+    const cases: Array<[ReturnType<typeof stopCase>, string]> = [
+      ['done', 'エラーハンドリングを追加しました。'],
+      ['done', '例外処理のテストを書きました。'],
+      ['done', 'エラーメッセージを日本語にしました。'],
+      ['done', 'テストは全件通り、失敗は0件です。'],
+      ['done', '全件を流しました。0件の失敗でした。'],
+      ['done', 'ご指示どおりに修正しました。'],
+      ['done', 'WindowsとmacOSのどちらにも対応しました。'],
+      // The real ones still count.
+      ['trouble', 'エラー処理が失敗しています。'],
+      ['trouble', 'エラーメッセージが出ています。'],
+      ['trouble', 'エラーコード1で終了しました。'],
+      ['trouble', '失敗は10件です。'],
+      ['trouble', '10件の失敗があります。'],
+      ['ask', '次の作業をご指示ください。'],
+      ['ask', 'どちらにするか決めてください。'],
+    ]
+    for (const [want, text] of cases) expect([text, stopCase(text)]).toEqual([text, want])
+  })
+
+  test('a URL ends where Japanese begins', () => {
+    const text = '結果はhttps://example.com/a?b=1を見てください。テストが失敗しています。'
+    expect(stopCase(text)).toBe('trouble')
+    expect(pick(text)).toBe('結果はを見てください。テストが失敗しています。')
+    expect(stopCase('詳細は（https://example.com/a）にあります。どちらにしますか？')).toBe('ask')
+  })
+
   test('stopCase: a long run with no sentence end does not widen the last two sentences', () => {
     // The 500 characters match as a sentence only by their last 200, which
     // leaves the エラー before them out of the tail.

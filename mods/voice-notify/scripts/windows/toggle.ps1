@@ -1,6 +1,6 @@
 ﻿<#
 Toggles mute from the hotkey (Ctrl+Alt+M or the like). setup copies it to <home>\bin\.
-As with the mod (/voice-notify on, off), state\mute present means muted. It speaks before muting and after unmuting.
+As with the mod (/voice-notify on, off), state\mute present means muted. The mute takes effect before it is announced, so nothing else is read meanwhile.
 #>
 # setup copies it to the home's bin\, so bin's parent is the home (surer than the environment:
 # a VOICE_NOTIFY_HOME set only in Claude's settings still leads the hotkey to the same home)
@@ -26,9 +26,9 @@ if (Test-Path -LiteralPath $MuteFile) {
   Play "unmute"
   $msg = "手動ミュートを解除（ホットキー）"
 } else {
-  Play "mute"
   New-Item -ItemType Directory (Split-Path $MuteFile) -Force | Out-Null
   Set-Content -LiteralPath $MuteFile -Value (Get-Date -Format o) -Encoding UTF8
+  Play "mute"
   $msg = "手動ミュート（ホットキー）"
 }
 try {

@@ -83,10 +83,11 @@ export const SYNTH_TIMEOUT_MS = 130_000
 
 // The query goes on stdin (no temporary file to make and delete). No
 // --create-dirs: Windows' own curl cannot make a folder with a non-ASCII name
-// (exit 23), so the caller makes the folder first.
+// (exit 23), so the caller makes the folder first. --noproxy: with http_proxy
+// set, curl would send even 127.0.0.1 to the proxy. -S says why it failed.
 export function synthArgv(p: SynthParams, out: string): string[] {
   return [
-    p.os === 'windows' ? 'curl.exe' : 'curl', '-s', '-f', '-m', '120', '-H', 'Content-Type: application/json',
+    p.os === 'windows' ? 'curl.exe' : 'curl', '-sS', '-f', '--noproxy', '*', '-m', '120', '-H', 'Content-Type: application/json',
     '--data-binary', '@-', '-o', out, `${base(p.port)}/synthesis?speaker=${p.speakerId}`,
   ]
 }
@@ -144,8 +145,9 @@ export function engineCandidates(os: Os, env: { LOCALAPPDATA?: string; ProgramFi
 // Started apart from the session ($.process.spawn's children end with the
 // module). Windows runs start-engine.ps1, the script the logon task runs,
 // which waits for the engine and answers by its exit code. Elsewhere nohup
-// detaches it and the caller waits for it to answer.
-export function startArgv(os: Os, pluginRoot: string, exe: string): string[] {
+// detaches it and the caller waits for it to answer. The port is
+// config.json's (start-engine.ps1 reads it there itself).
+export function startArgv(os: Os, pluginRoot: string, exe: string, port: number): string[] {
   if (os === 'windows') return psArgv(pluginRoot, 'start-engine.ps1', ['-EnginePath', winPath(exe), '-Quiet'])
-  return ['sh', '-c', 'cd "$(dirname "$1")" && nohup "$1" >/dev/null 2>&1 &', 'sh', exe]
+  return ['sh', '-c', 'cd "$(dirname "$1")" && nohup "$1" --port "$2" >/dev/null 2>&1 &', 'sh', exe, String(port)]
 }

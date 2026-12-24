@@ -47,7 +47,7 @@ describe('voicevox', () => {
   test('audioQueryUrl encodes the text; synthArgv reads the query from stdin and writes the wav', () => {
     expect(audioQueryUrl(P, 'テスト です')).toBe(`http://127.0.0.1:50021/audio_query?text=${encodeURIComponent('テスト です')}&speaker=2`)
     expect(synthArgv(P, `${ROOT}/cache/x.wav`)).toEqual([
-      'curl.exe', '-s', '-f', '-m', '120', '-H', 'Content-Type: application/json', '--data-binary', '@-',
+      'curl.exe', '-sS', '-f', '--noproxy', '*', '-m', '120', '-H', 'Content-Type: application/json', '--data-binary', '@-',
       '-o', `${ROOT}/cache/x.wav`, 'http://127.0.0.1:50021/synthesis?speaker=2',
     ])
     expect(synthArgv({ ...P, os: 'linux' }, '/h/x.wav')[0]).toBe('curl')
@@ -94,12 +94,12 @@ describe('voicevox', () => {
   })
 
   test('startArgv runs start-engine.ps1 on Windows and detaches with nohup elsewhere', () => {
-    expect(startArgv('windows', 'C:/p', 'C:/v/run.exe')).toEqual([
+    expect(startArgv('windows', 'C:/p', 'C:/v/run.exe', 50021)).toEqual([
       'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\p\\scripts\\windows\\start-engine.ps1',
       '-EnginePath', 'C:\\v\\run.exe', '-Quiet',
     ])
-    expect(startArgv('linux', '/p', '/home/u/VOICEVOX/vv-engine/run')).toEqual([
-      'sh', '-c', 'cd "$(dirname "$1")" && nohup "$1" >/dev/null 2>&1 &', 'sh', '/home/u/VOICEVOX/vv-engine/run',
+    expect(startArgv('linux', '/p', '/home/u/VOICEVOX/vv-engine/run', 50022)).toEqual([
+      'sh', '-c', 'cd "$(dirname "$1")" && nohup "$1" --port "$2" >/dev/null 2>&1 &', 'sh', '/home/u/VOICEVOX/vv-engine/run', '50022',
     ])
   })
 })

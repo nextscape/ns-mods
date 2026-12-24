@@ -57,8 +57,8 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
    | 1 | ホーム（`~/.claude/voice-notify/`）の用意。`config.json` が無ければ既定をコピー。0.2.0 の残りを消す |
    | 2 | VOICEVOX の確認。見つからなければ、OS ごとの入れ方を案内して止まります |
    | 3 | VOICEVOX ENGINE の起動 |
-   | 4 | 定型フレーズの生成（裏で実行。初回は数分。進み具合は `/voice-notify doctor` で確認） |
-   | 5 | ログオン時に ENGINE を起動する登録（Windows はタスク、macOS は launchd、Linux は systemd のユーザーサービス。ENGINE の場所が分からない（Docker など）ときは登録しない）。ミュート切替のホットキーの登録（Windows だけ。既定 `Ctrl+Alt+M`） |
+   | 4 | ログオン時に ENGINE を起動する登録（Windows はタスク、macOS は launchd、Linux は systemd のユーザーサービス。ENGINE の場所が分からない（Docker など）ときは登録しない）。ミュート切替のホットキーの登録（Windows だけ。既定 `Ctrl+Alt+M`） |
+   | 5 | 定型フレーズの生成（裏で実行。初回は数分。進み具合は `/voice-notify doctor` で確認） |
 
    音声通知は、setup を実行したセッションからすぐ有効です。
 
@@ -86,7 +86,7 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 | `/voice-notify on` / `off` / `status` | 再開 / 停止 / 状態表示 |
 | `Ctrl+Alt+M`（Windows だけ。どのウィンドウからでも） | ミュートの切替 |
 | `/voice-notify doctor` | 診断（鳴らないときの切り分け）。何も変えません |
-| `/voice-notify setup force` | 定型フレーズを作り直す（話者・話速・文言・読み替え・先頭の無音を変えたとき） |
+| `/voice-notify setup force` | 定型フレーズを作り直す（話者・話速・文言・読み替え・先頭の無音を変えたとき）。新しいものができるまでは、古いフレーズが鳴る |
 | `/voice-notify remove` | ログオン時の起動とホットキーの撤去（ホームは残す） |
 
 `/voice-notify` に知らない引数を付けたときは、何もせずに使い方を表示します。
@@ -140,7 +140,7 @@ JSON を書き間違えると通知が止まります。`/voice-notify doctor` �
 | 鳴らし始めの無音 | `playback.leadSilenceMs`（既定600。出力先がディスプレイの音声で頭が欠けるときに増やす。変えたら `/voice-notify setup force`） |
 | ホットキー | `hotKey`（Windows だけ。既定 `CTRL+ALT+M`。変えたら `/voice-notify setup` をもう一度実行する） |
 | VOICEVOX の場所 | `enginePath`（自動で見つからないときに ENGINE の `vv-engine/run`（Windows は `run.exe`）の絶対パスを書く） |
-| ENGINE のポート | `enginePort`（既定 50021） |
+| ENGINE のポート | `enginePort`（既定 50021。変えたら `/voice-notify setup` をもう一度実行する） |
 | 合成した音声のキャッシュ件数 | `cacheMaxFiles`（既定200） |
 
 ## データと費用

@@ -14,11 +14,15 @@ import { synthParams } from './voicevox'
 const progressPath = (root: string) => `${root}/state/phrases-progress`
 const stampPath = (root: string) => `${root}/state/phrases-stamp`
 
-async function readProgress($: EngineInterface, root: string): Promise<{ done: number; total: number; at: number } | null> {
+// `remake`: the stamp a run of `force` works towards, and `failed` how many it
+// failed to make so far; a run cut short goes on from there (resumePhrases).
+type Progress = { done: number; total: number; remake?: string; failed?: number }
+
+async function readProgress($: EngineInterface, root: string): Promise<(Progress & { at: number }) | null> {
   const path = progressPath(root)
   try {
-    const p = JSON.parse(await $.fs.read(path)) as { done: number; total: number }
-    return { done: p.done, total: p.total, at: (await $.fs.stat(path)).mtimeMs }
+    const p = JSON.parse(await $.fs.read(path)) as Progress
+    return { ...p, at: (await $.fs.stat(path)).mtimeMs }
   } catch {
     return null
   }
@@ -40,8 +44,8 @@ export async function phraseState($: EngineInterface, ctx: Ctx): Promise<PhraseS
   }
 }
 
-// What `force` deletes first: every wav under the folders of the voices in
-// use, at any depth. Playing picks from all the wav files in a folder, so an
+// Every wav under the folders of the voices in use, at any depth: `force`
+// deletes those no job names. Playing picks from all the wav files in a folder, so an
 // old NN.wav would keep saying a phrase that is gone: one left after the
 // wording shrank, or a whole folder config.json emptied, which no job names.
 async function phraseWavs($: EngineInterface, root: string, jobs: readonly PhraseJob[]): Promise<string[]> {
@@ -64,26 +68,34 @@ async function phraseWavs($: EngineInterface, root: string, jobs: readonly Phras
 }
 
 // Makes what is missing (all of it with `force`), then records which settings
-// they were made with (the stamp).
-export async function generatePhrases($: EngineInterface, ctx: Ctx, force: boolean): Promise<void> {
+// they were made with (the stamp). `force` puts each new phrase over the old
+// one, so an engine that stops midway leaves the old ones to play. `resume`
+// goes on with a `force` cut short, when the settings are still the same.
+export async function generatePhrases($: EngineInterface, ctx: Ctx, force: boolean, resume = false): Promise<void> {
   if (ctx.rt.generating) return
   ctx.rt.generating = true
   try {
     const jobs = phraseJobs(ctx.cfg, ctx.root)
     const stamp = stampPath(ctx.root)
+    const want = jobsStamp(jobs, ctx.cfg)
+    const before = resume ? await readProgress($, ctx.root) : null
+    const from = before && before.remake === want ? before.done : 0
+    let failed = from > 0 ? (before?.failed ?? 0) : 0
+    const note = (done: number) =>
+      $.fs.write(progressPath(ctx.root), JSON.stringify({ done, total: jobs.length, ...(force ? { remake: want, failed } : {}) } satisfies Progress))
     // Said before anything is deleted or made: until the first phrase is done
     // (seconds, or minutes on a slow engine) another session starting up would
     // find phrases missing and nobody making them, and make them too.
-    await $.fs.write(progressPath(ctx.root), JSON.stringify({ done: 0, total: jobs.length }))
-    if (force) await removeFiles($, ctx.os, [...(await phraseWavs($, ctx.root, jobs)), stamp])
+    await note(from)
+    if (force) await removeFiles($, ctx.os, [stamp])
     // Phrases kept from before are known to match only when the stamp says
     // so (0.2.0's lack the lead silence). Otherwise no stamp is written, and
     // doctor goes on asking for `setup force`.
-    const keptCurrent = force || (await $.fs.read(stamp).catch(() => '')).trim() === jobsStamp(jobs, ctx.cfg)
+    const keptCurrent = force || (await $.fs.read(stamp).catch(() => '')).trim() === want
     let made = 0
     let kept = 0
-    let failed = 0
     for (const [i, job] of jobs.entries()) {
+      if (i < from) continue
       if (!force && (await $.fs.exists(job.path))) kept++
       else {
         // phraseJobs names only the voices in use, each one in `speakers`.
@@ -92,23 +104,30 @@ export async function generatePhrases($: EngineInterface, ctx: Ctx, force: boole
         if ('error' in r) failed++
         else made++
       }
-      await $.fs.write(progressPath(ctx.root), JSON.stringify({ done: i + 1, total: jobs.length }))
+      await note(i + 1)
     }
-    if (failed === 0 && (kept === 0 || keptCurrent)) await $.fs.write(stamp, jobsStamp(jobs, ctx.cfg))
+    if (force && failed === 0) {
+      const named = new Set(jobs.map(j => j.path))
+      await removeFiles($, ctx.os, (await phraseWavs($, ctx.root, jobs)).filter(p => !named.has(p)))
+    }
+    if (failed === 0 && (kept === 0 || keptCurrent)) await $.fs.write(stamp, want)
     await writeLog($, ctx, failed ? 'WARN' : 'INFO', 'phrases', `生成 ${made} 件 / 既存流用 ${kept} 件 / 失敗 ${failed} 件`)
   } finally {
     ctx.rt.generating = false
   }
 }
 
-// From session.start: makes the rest only when some are missing, no other
+// From session.start: makes the rest only when some are missing (or a `force`
+// was cut short), no other
 // session is making them and the engine answers. Phrases that are only out of
 // date (the settings changed) are not remade; doctor asks for `setup force`.
 export async function resumePhrases($: EngineInterface, rt: Runtime): Promise<void> {
   const ctx = await context($, rt)
   if (!ctx) return
   const st = await phraseState($, ctx)
-  if (st.missing === 0 || st.busy) return
+  const p = await readProgress($, ctx.root)
+  const cut = p !== null && p.remake !== undefined && p.done < p.total
+  if (st.busy || (st.missing === 0 && !cut)) return
   if (!(await engineVersion($, ctx.cfg.enginePort))) return
-  await generatePhrases($, ctx, false)
+  await generatePhrases($, ctx, cut, cut)
 }

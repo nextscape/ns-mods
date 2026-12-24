@@ -15,13 +15,13 @@ import {
   windowsInstallArgs,
   xml,
 } from './autostart'
-import { engineVersion, findEngine, startEngine } from './engine'
+import { engineVersion, findEngine, startEngine, waitEngine } from './engine'
 import { generatePhrases, phraseState } from './generate'
 import { background, context, detectOs, homeRoot, isMuted, loadConfig, removeFiles, run, writeLog } from './io'
 import { slashPath, winPath } from './os'
 import type { Os } from './os'
 import type { Ctx, Runtime } from './runtime'
-import { findLinuxPlayer, speakPhrase } from './speak'
+import { findLinuxPlayer, hushed, speakPhrase } from './speak'
 import {
   HINT,
   INSTALL_HINT,
@@ -53,15 +53,14 @@ async function runVoice($: EngineInterface, rt: Runtime, action: VoiceAction): P
   const muted = await isMuted($, ctx.root)
   if (action === 'status') return voiceStatus(ctx.cfg, ctx.os, muted)
   const mute = action === 'toggle' ? !muted : action === 'mute'
-  if (mute) {
-    // Said before it goes quiet.
-    await speakPhrase($, ctx, 'final', ['mute'], 'voice')
-    await $.fs.write(`${ctx.root}/state/mute`, new Date(await $.clock.now()).toISOString())
-  } else {
-    await removeFiles($, ctx.os, [`${ctx.root}/state/mute`])
-    await speakPhrase($, ctx, 'final', ['unmute'], 'voice')
-  }
+  // In effect before it is said, so nothing else is read meanwhile. Not said
+  // in a call (the microphone in use), like any other clip.
+  if (mute) await $.fs.write(`${ctx.root}/state/mute`, new Date(await $.clock.now()).toISOString())
+  else await removeFiles($, ctx.os, [`${ctx.root}/state/mute`])
   await writeLog($, ctx, 'INFO', 'voice', '手動ミュートを切り替え')
+  const why = await hushed($, ctx)
+  if (why) await writeLog($, ctx, 'INFO', 'voice', `無音化: ${why}`)
+  else await speakPhrase($, ctx, 'final', [mute ? 'mute' : 'unmute'], 'voice')
   return mute ? '音声通知: 停止しました' : '音声通知: 再開しました'
 }
 
@@ -114,7 +113,13 @@ async function install($: EngineInterface, ctx: Ctx, force: boolean): Promise<st
     out.push(ng('ENGINE が起動しませんでした（60秒待っても応答なし）'))
     return out
   }
-  out.push(step('4. 定型フレーズ'))
+  // Before the phrases: registering may restart the engine that makes them.
+  out.push(...(await installAutostartAndHotkey($, ctx, engine)))
+  out.push(step('5. 定型フレーズ'))
+  if (!(await waitEngine($, port))) {
+    out.push(ng(`ENGINE が応答しないので、作っていません（60秒待っても応答なし）。もう一度 ${force ? HINT.force : HINT.setup} を実行してください`))
+    return out
+  }
   const st = await phraseState($, ctx)
   if (!force && st.current && st.missing === 0) out.push(ok(`生成済み（作り直すときは ${HINT.force}）`))
   else if (st.busy) out.push(ok(`別のセッションが生成中です（${st.progress?.done ?? 0}/${st.total}）`))
@@ -122,7 +127,6 @@ async function install($: EngineInterface, ctx: Ctx, force: boolean): Promise<st
     void background($, ctx.rt, 'phrases', generatePhrases($, ctx, force))
     out.push(ok(`裏で生成を始めました（初回は数分）。進み具合は ${HINT.doctor} の「定型フレーズ」で確認できます`))
   }
-  out.push(...(await installAutostartAndHotkey($, ctx, engine)))
   out.push('', '導入しました。音声通知は、このセッションからすぐ有効です。', `  診断: ${HINT.doctor}`, `  撤去: ${HINT.remove}`)
   return out
 }
@@ -167,20 +171,35 @@ async function guiDomain($: EngineInterface): Promise<string> {
   return `gui/${(await run($, ['id', '-u'])).stdout.trim()}`
 }
 
+// Registers the plist with launchd: bootstrap's failure, or null. A job
+// already loaded from the same plist is left alone, as taking it out stops the
+// engine it runs. One taken out is waited on: bootstrap fails while the old
+// one is still ending.
+async function registerLaunchd($: EngineInterface, plist: string, text: string): Promise<string | null> {
+  const domain = await guiDomain($)
+  const job = `${domain}/${LAUNCHD_LABEL}`
+  const loaded = async () => (await run($, ['launchctl', 'print', job])).exitCode === 0
+  const same = (await $.fs.read(plist).catch(() => null)) === text
+  if (await loaded()) {
+    if (same) return null
+    await run($, ['launchctl', 'bootout', job])
+    for (let i = 0; i < 20 && (await loaded()); i++) await $.clock.sleep(500)
+  }
+  if (!same) await $.fs.write(plist, text)
+  const r = await run($, ['launchctl', 'bootstrap', domain, plist])
+  return r.exitCode === 0 ? null : r.stderr.trim() || `exit ${r.exitCode}`
+}
+
 async function installAutostartAndHotkey($: EngineInterface, ctx: Ctx, engine: FoundEngine): Promise<string[]> {
-  const out = [step('5. ログオン時の ENGINE 起動とホットキー')]
+  const out = [step('4. ログオン時の ENGINE 起動とホットキー')]
   if (ctx.os === 'windows') return [...out, ...(await installScript($, windowsInstallArgs(ctx.root, ctx.cfg.hotKey, engine.path)))]
   if (!engine.path) return [...out, ok('外部の ENGINE（Docker など）を使うので、ログオン時の起動は登録しません')]
   const home = await homeDir($)
-  const values = { LABEL: LAUNCHD_LABEL, RUN: engine.path, DIR: engine.path.slice(0, engine.path.lastIndexOf('/')) }
+  const values = { LABEL: LAUNCHD_LABEL, RUN: engine.path, DIR: engine.path.slice(0, engine.path.lastIndexOf('/')), PORT: String(ctx.cfg.enginePort) }
   if (ctx.os === 'macos') {
     const plist = plistPath(home)
-    await $.fs.write(plist, fillTemplate(await $.fs.read(`${$.plugin.root}/scripts/macos/voice-notify-engine.plist`), values, xml))
-    const domain = await guiDomain($)
-    // Fails when nothing was registered before, which is fine.
-    await run($, ['launchctl', 'bootout', `${domain}/${LAUNCHD_LABEL}`])
-    const r = await run($, ['launchctl', 'bootstrap', domain, plist])
-    out.push(r.exitCode === 0 ? ok(`launchd: ${plist}`) : ng(`launchctl bootstrap が失敗: ${r.stderr.trim()}`))
+    const failed = await registerLaunchd($, plist, fillTemplate(await $.fs.read(`${$.plugin.root}/scripts/macos/voice-notify-engine.plist`), values, xml))
+    out.push(failed === null ? ok(`launchd: ${plist}`) : ng(`launchctl bootstrap が失敗: ${failed}`))
   } else {
     const unit = unitPath(home)
     await $.fs.write(unit, fillTemplate(await $.fs.read(`${$.plugin.root}/scripts/linux/voice-notify-engine.service`), values, systemdValue))

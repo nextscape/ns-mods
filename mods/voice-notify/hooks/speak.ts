@@ -69,8 +69,12 @@ async function pickPhrase($: EngineInterface, root: string, speaker: string, nam
 
 // Why to stay silent, or null to speak.
 async function silence($: EngineInterface, ctx: Ctx): Promise<string | null> {
+  return (await isMuted($, ctx.root)) ? '手動ミュート' : hushed($, ctx)
+}
+
+// The same but for the manual mute, for the clips that announce that mute.
+export async function hushed($: EngineInterface, ctx: Ctx): Promise<string | null> {
   if ((await $.env.get('VOICE_NOTIFY_SUPPRESS')) === '1') return 'VOICE_NOTIFY_SUPPRESS'
-  if (await isMuted($, ctx.root)) return '手動ミュート'
   if (ctx.os === 'windows' && ctx.cfg.mute.whenMicInUse) {
     const r = await run($, [...MIC_QUERY])
     const app = r.exitCode === 0 ? micInUseFrom(r.stdout) : null
