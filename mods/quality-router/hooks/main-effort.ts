@@ -107,7 +107,8 @@ export function limitDown(
 
 // 'late': no judgment had arrived (turn.step stopped waiting at its bound, or
 // A was off when the turn began); the steps inherited the previous level.
-export type Why = 'auto' | 'short' | 'unsure' | 'error' | 'late'
+// 'manual': the person set the effort with /effort, which ran as set.
+export type Why = 'auto' | 'short' | 'unsure' | 'error' | 'late' | 'manual'
 
 // base null: the session's own effort, resolved at the step.
 export type Decision = { base: Level | null; judged: Level | null; why: Why }

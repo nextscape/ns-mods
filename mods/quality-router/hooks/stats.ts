@@ -7,7 +7,7 @@ import { SUB_KINDS } from './sub-route'
 export type Period = 'today' | '7d' | '30d'
 
 const DAY = 86_400_000
-const WAYS = ['auto', 'short', 'late', 'unsure', 'error'] as const
+const WAYS = ['auto', 'short', 'late', 'unsure', 'error', 'manual'] as const
 
 export function periodOf(arg: string): Period | null {
   if (arg === '') return '7d'

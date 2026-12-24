@@ -7,7 +7,7 @@ import { scanAgentCalls } from './gate-lexer'
 import type { AgentCall } from './gate-lexer'
 import { checkCalls, formatDeny, isSessionScriptPath } from './gate-rules'
 import { guidanceText } from './guidance'
-import { TOP_IDS, applyBounds, asLevel, boundOf, compareStrength, isLevel, isTop, isTopFamily, minLevel, rank, up } from './levels'
+import { TOP_IDS, applyBounds, asLevel, boundOf, compareStrength, isEffort, isLevel, isTop, isTopFamily, minLevel, rank, up } from './levels'
 import type { Bound, Bounds } from './levels'
 import { LABELS, MID_TURN_BUMP, MIN_CHARS, compose, decide, head, levelOf, shortDecision, tail } from './main-effort'
 import type { Decision } from './main-effort'
@@ -78,6 +78,8 @@ type Turn = Decision & {
   bound: Bound | null
   answeredBy: string | null
   guarded: boolean
+  // Set by /effort: the session's effort goes as is, unjudged and unraised.
+  manual: boolean
   // The transcript rows this turn's prompt and last answer were stored as
   // (the transcript rows); null for a turn with no typed prompt.
   promptRow: PromptRow | null
@@ -168,6 +170,11 @@ type Ctx = {
   lastModel: string | null
   subs: Map<string, SubInfo>
   kids: Map<string, KidStats>
+  // A /effort typed between turns: the person's next prompt runs as set.
+  manualNext: boolean
+  // The effort each running Agent call names, by tool_use_id: agent.spawn is
+  // not told it.
+  namedEfforts: Map<string, Effort>
 }
 
 type WorkflowInput = { script?: string; scriptPath?: string; name?: string }
@@ -476,7 +483,7 @@ function openTurn(ctx: Ctx, turnId: string): Turn {
   const turn: Turn = {
     base: null,
     judged: null,
-    why: 'late',
+    why: ctx.manualNext ? 'manual' : 'late',
     request: '',
     judging: null,
     decided: false,
@@ -490,6 +497,7 @@ function openTurn(ctx: Ctx, turnId: string): Turn {
     bound: null,
     answeredBy: null,
     guarded: false,
+    manual: ctx.manualNext,
     promptRow: null,
     answerUuid: null,
     judgeMs: null,
@@ -507,7 +515,7 @@ async function judgeTurn($: EngineInterface, ctx: Ctx, turn: Turn): Promise<void
     const s = await cfg($, ctx)
     if (s.mode === 'off') return
     await checkEffortRouter($, ctx)
-    if (ctx.paused) return
+    if (ctx.paused || turn.manual) return
     const prev = await read($, prevTurn)
     let decision: Decision
     if (turn.request.length < MIN_CHARS) {
@@ -517,6 +525,8 @@ async function judgeTurn($: EngineInterface, ctx: Ctx, turn: Turn): Promise<void
       decision = decide(await classify($, compose(turn.request, prev, await read($, recentLevels)), LABELS), prev)
       turn.judgeMs = (await $.clock.now()) - started
     }
+    // A /effort typed while it was judged stands.
+    if (turn.manual) return
     turn.base = decision.base
     turn.judged = decision.judged
     turn.why = decision.why
@@ -547,7 +557,7 @@ async function within($: EngineInterface, promise: Promise<void>, ms: number, si
 function markApplied(ctx: Ctx, turn: Turn, level: Level, skill: string | null, bound: Bound | null): void {
   turn.applied = level
   turn.bound = bound
-  ctx.mainView = { ...ctx.mainView, level, judged: turn.judged, skill, bump: turn.bump > 0 }
+  ctx.mainView = { ...ctx.mainView, level, judged: turn.judged, skill, bump: turn.bump > 0, setTo: null }
 }
 
 // A: the main loop's calls and failures for the mid-turn bump.
@@ -558,7 +568,7 @@ function countTool(turn: Turn, ran: ToolCallResult): void {
   if (ran.isError === true) {
     turn.toolErrors += 1
     turn.streak += 1
-    if (MID_TURN_BUMP && turn.streak >= 2 && turn.bump === 0) turn.bump = 1
+    if (MID_TURN_BUMP && !turn.manual && turn.streak >= 2 && turn.bump === 0) turn.bump = 1
   } else {
     turn.streak = 0
   }
@@ -629,6 +639,8 @@ async function resetSession($: EngineInterface, ctx: Ctx): Promise<void> {
   ctx.lastModel = null
   ctx.subs.clear()
   ctx.kids.clear()
+  ctx.manualNext = false
+  ctx.namedEfforts.clear()
   ctx.turns.clear()
   ctx.children.clear()
   ctx.current = undefined
@@ -709,6 +721,8 @@ async function runCommand($: EngineInterface, ctx: Ctx, raw: string): Promise<st
     case 'on':
     case 'off':
       await set($, ctx, 'mode', verb)
+      ctx.manualNext = false
+      ctx.mainView = { ...ctx.mainView, setTo: null }
       break
     case 'gate':
     case 'guard':
@@ -786,6 +800,8 @@ export const register: Register = on => {
     lastModel: null,
     subs: new Map<string, SubInfo>(),
     kids: new Map<string, KidStats>(),
+    manualNext: false,
+    namedEfforts: new Map<string, Effort>(),
   }
 
   on('session.start', async ($, e, next) => {
@@ -824,7 +840,23 @@ export const register: Register = on => {
   on('command.run', { command: 'effort' }, async ($, e, next) => {
     const s = await cfg($, ctx)
     if (s.mode === 'on' && !ctx.paused) await record($, ctx, ctx.current ?? null, { kind: 'signal', ...effortOverride(e.args, ctx.mainView.level ?? null) })
-    return next(e)
+    const ran = await next(e)
+    // A: it runs as set for the rest of this turn, or else the next one; the
+    // turn after that is judged again.
+    if (s.mode === 'on' && !ctx.paused) {
+      const turn = ctx.current !== undefined ? ctx.turns.get(ctx.current) : undefined
+      if (turn) {
+        turn.manual = true
+        turn.why = 'manual'
+        turn.judged = null
+      } else ctx.manualNext = true
+      const to = e.args.trim().toLowerCase()
+      if (isEffort(to)) {
+        ctx.mainView = { ...ctx.mainView, setTo: to }
+        refresh($, ctx)
+      }
+    }
+    return ran
   })
   on('command.run', { command: 'model' }, async ($, e, next) => {
     const s = await cfg($, ctx)
@@ -837,9 +869,15 @@ export const register: Register = on => {
   // turn's events are still queued, before it runs), so the turn is opened
   // before any await, and turn.step waits for the judgment, bounded.
   on('turn.start', async ($, e, next) => {
+    // A subagent's own turn starts here too, naming its agentId (which older
+    // engines' types leave out): not the main loop's.
+    if ((e as { agentId?: string }).agentId !== undefined) return next(e)
     const turn = ctx.turns.get(e.turnId) ?? openTurn(ctx, e.turnId)
     ctx.current = e.turnId
     turn.request = e.text
+    // The turn took the setting as it opened; a continuation leaves it for the
+    // person's own prompt.
+    if (e.text !== '') ctx.manualNext = false
     // The prompt row comes just before; a turn with no typed text (a
     // continuation) takes none, and a row left over is dropped either way.
     if (e.text !== '' && ctx.pendingPrompt !== null) turn.promptRow = ctx.pendingPrompt
@@ -889,14 +927,19 @@ export const register: Register = on => {
     let skill: string | null = null
     let bound: Bound | null = null
     if (turn && active) {
-      if (!turn.decided && turn.judging) await within($, turn.judging, JUDGE_WAIT_MS, next.signal)
+      if (!turn.manual && !turn.decided && turn.judging) await within($, turn.judging, JUDGE_WAIT_MS, next.signal)
       turn.steps += 1
       // No judgment in time: inherit the previous level, as a short prompt does.
       // The judgment, when it comes, takes over from the next request; the
       // never-lower rule below keeps the turn from dropping meanwhile.
       const decision = turn.why === 'late' ? shortDecision(await read($, prevTurn)) : turn
-      const base = decision.base ?? asLevel(e.effort)
-      if (base !== null) {
+      const base = turn.manual ? null : (decision.base ?? asLevel(e.effort))
+      if (turn.manual) {
+        turn.applied = isLevel(e.effort) ? e.effort : null
+        turn.bound = null
+        const setTo = e.effort === undefined ? null : String(e.effort)
+        ctx.mainView = { ...ctx.mainView, level: turn.applied ?? undefined, judged: null, bump: false, setTo }
+      } else if (base !== null) {
         const floor = await read($, skillFloorAtom)
         skill = floor?.skill ?? null
         const bounds: Bounds = { floor: s.floor, ceiling: s.ceiling, skillFloor: floor?.level ?? null }
@@ -1018,7 +1061,17 @@ export const register: Register = on => {
 
     // B: the Workflow gate.
     const deny = e.tool === 'Workflow' ? await gate($, ctx, { script: e.script, scriptPath: e.scriptPath, name: e.name }) : null
-    const ran: ToolCallResult = deny !== null ? { deny } : await next(e)
+    // D: an effort the Agent call names is kept (agent.spawn reads it here).
+    // Older engines' types leave it out.
+    const effort = e.tool === 'Agent' ? (e as { effort?: unknown }).effort : undefined
+    const named = isEffort(effort) ? e.tool_use_id : null
+    if (named !== null && isEffort(effort)) ctx.namedEfforts.set(named, effort)
+    let ran: ToolCallResult
+    try {
+      ran = deny !== null ? { deny } : await next(e)
+    } finally {
+      if (named !== null) ctx.namedEfforts.delete(named)
+    }
 
     // A: every main-loop call counts toward the mid-turn bump, Workflow included.
     if (turn) countTool(turn, ran)
@@ -1055,9 +1108,12 @@ export const register: Register = on => {
   // D: route a subagent the Agent tool starts.
   on('agent.spawn', async ($, e, next) => {
     const s = await cfg($, ctx)
-    if (s.mode === 'off' || !shouldRoute(e)) {
+    const named = ctx.namedEfforts.get(e.tool_use_id)
+    // A resumed subagent goes on as it was assigned: not a new start, nor a retry.
+    const resumes = (e as { resume?: { agentId: string } }).resume !== undefined
+    if (s.mode === 'off' || resumes || named !== undefined || !shouldRoute(e)) {
       const result = await next(e)
-      if (result.deny === undefined && result.agentId !== undefined) {
+      if (result.deny === undefined && result.agentId !== undefined && !(resumes && ctx.subs.has(result.agentId))) {
         ctx.subs.set(result.agentId, {
           turn: ctx.current ?? null,
           type: e.subagentType,
@@ -1065,14 +1121,14 @@ export const register: Register = on => {
           kindJudged: null,
           weightJudged: null,
           model: result.model ?? null,
-          effort: null,
+          effort: named ?? null,
           why: s.mode === 'off' ? 'off' : 'explicit',
           retries: 0,
         })
       }
       return result
     }
-    const key = retryKey(e.description)
+    const key = retryKey(e.description, e.prompt)
     const prior = (await read($, retriesAtom))[key]
     let a: Assignment | null
     let why: SubLog['why']

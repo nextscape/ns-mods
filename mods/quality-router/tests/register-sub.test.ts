@@ -229,6 +229,42 @@ describe('D: Agent-tool subagents', () => {
     expect(seen.efforts).toEqual(['medium'])
   })
 
+  test('another task under the same description is judged, not a retry', async ($, on) => {
+    const seen = world(on, { kinds: ['chore', 'chore'], weights: ['light', 'light'] })
+    await spawn($, { description: 'review file', prompt: 'a.ts を見て' })
+    await spawn($, { description: 'review file', prompt: 'b.ts を見て' })
+    expect(seen.spawned).toEqual(['sonnet', 'sonnet'])
+    expect(seen.inputs.length).toBe(4)
+  })
+
+  test('a resumed subagent keeps its assignment: neither judged nor a retry', async ($, on) => {
+    const seen = world(on, { kinds: ['chore'], weights: ['light'] })
+    await spawn($)
+    for (let i = 0; i < 2; i += 1) await spawn($, { resume: { agentId: 'agent-1' } })
+    expect(seen.inputs.length).toBe(2)
+    expect(seen.toasts).toEqual([])
+    const stream = $.turn.step({ turnId: 'c1', index: 0, model: 'claude-sonnet-5-5', effort: 'xhigh', messageCount: 1, agentId: 'agent-1' })
+    for await (const _ of stream) void _
+    await stream.result
+    expect(seen.efforts).toEqual(['medium'])
+  })
+
+  test('an effort the Agent call names is kept', async ($, on) => {
+    const seen = world(on, { kinds: ['chore'], weights: ['light'] })
+    // The engine starts the subagent within the Agent call.
+    on('tool.call', { tool: 'Agent' }, async ($$, e) => {
+      await spawn($, { tool_use_id: e.tool_use_id })
+      return { result: {} } as never
+    })
+    await $.tool.call({ tool: 'Agent', tool_use_id: 'named', description: 'list hooks', prompt: 'x', effort: 'max' } as never)
+    const stream = $.turn.step({ turnId: 'c1', index: 0, model: 'claude-opus-5-5', effort: 'max', messageCount: 1, agentId: 'agent-1' })
+    for await (const _ of stream) void _
+    await stream.result
+    expect(seen.spawned).toEqual([undefined])
+    expect(seen.efforts).toEqual(['max'])
+    expect(seen.inputs.length).toBe(0)
+  })
+
   test('a refused spawn started nothing: it is neither counted nor a retry', async ($, on) => {
     const seen = world(on, { kinds: ['chore', 'chore'], weights: ['light', 'light'] })
     await spawn($, { description: 'deny list' })

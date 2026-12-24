@@ -121,6 +121,10 @@ export function escalate(prevTier: number, top: Top): Assignment {
   return { tier, model: rung.model, effort: rung.effort }
 }
 
-export function retryKey(description: string): string {
-  return description.trim()
+// A redo has the same description and a prompt that starts the same (findings
+// are added after it); another task under the same description does not.
+const RETRY_PROMPT_CHARS = 200
+
+export function retryKey(description: string, prompt: string): string {
+  return `${description.trim()}\n${prompt.replace(/\s+/g, ' ').trim().slice(0, RETRY_PROMPT_CHARS)}`
 }

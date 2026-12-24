@@ -280,6 +280,48 @@ describe('A: main-loop effort', () => {
     expect(sent.map(s => s.effort)).toEqual(['xhigh'])
   })
 
+  test("a subagent's own turn is not the main loop's: unjudged, and the bump still counts", async ($, on) => {
+    const seen = world(on, ['high', 'medium'])
+    await $.turn.start({ text: LONG, turnId: 'main' })
+    await step($, 'main', 0)
+    // More of them than the turns kept open: the main turn stays.
+    for (let i = 0; i < 9; i += 1) await $.turn.start({ text: LONG, turnId: `sub${i}`, agentId: `a${i}` } as never)
+    await bash($, false)
+    await bash($, false)
+    await step($, 'main', 1)
+    expect(seen.sent.map(s => s.effort)).toEqual(['high', 'xhigh'])
+    expect(seen.inputs.length).toBe(1)
+  })
+
+  test('/effort between turns runs the next turn as set, then routing resumes', async ($, on) => {
+    const seen = world(on, ['high', 'high'])
+    on('command.run', { command: 'effort' }, async () => ({ text: '' }))
+    await turn($, LONG)
+    await run($, 'medium', 'effort')
+    expect(seen.status.at(-1)).toContain('main medium (set by /effort)')
+    // The session's effort, as the request carries it (xhigh here), goes as is.
+    await turn($, LONG)
+    expect(seen.status.at(-1)).toContain('main xhigh (set by /effort)')
+    expect(seen.inputs.length).toBe(1)
+    await turn($, LONG)
+    expect(seen.sent.map(s => s.effort)).toEqual(['high', 'xhigh', 'high'])
+    expect(seen.status.at(-1)).not.toContain('/effort')
+  })
+
+  test('/effort mid-turn runs the rest of the turn as set, unraised', async ($, on) => {
+    const seen = world(on, ['medium'])
+    on('command.run', { command: 'effort' }, async () => ({ text: '' }))
+    await $.turn.start({ text: LONG, turnId: 'mid' })
+    await step($, 'mid', 0)
+    await run($, 'xhigh', 'effort')
+    await bash($, false)
+    await bash($, false)
+    await step($, 'mid', 1)
+    await complete($, 'mid')
+    expect(seen.sent.map(s => s.effort)).toEqual(['medium', 'xhigh'])
+    expect((await run($, 'log main')).text).toContain('\tmanual\t')
+  })
+
   test('off leaves effort alone; on resumes', async ($, on) => {
     const { sent } = world(on, ['medium'])
     await run($, 'off')

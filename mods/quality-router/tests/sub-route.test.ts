@@ -120,7 +120,9 @@ describe('sub-route', () => {
     expect(escalate(2, 'fable')).toEqual({ tier: 3, model: 'opus', effort: 'xhigh' })
   })
 
-  test('retries match on the trimmed description', () => {
-    expect(retryKey('  list hooks ')).toBe('list hooks')
+  test('retries match on the trimmed description and how the prompt starts', () => {
+    const prompt = 'a.ts を見て、'.repeat(40)
+    expect(retryKey('  list hooks ', prompt)).toBe(retryKey('list hooks', `${prompt}\n前回の指摘: 抜けがある`))
+    expect(retryKey('review file', 'a.ts を見て')).not.toBe(retryKey('review file', 'b.ts を見て'))
   })
 })
