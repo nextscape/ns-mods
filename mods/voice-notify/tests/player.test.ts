@@ -7,8 +7,8 @@ describe('player', () => {
     expect(playArgv('windows', 'C:/p', 'C:/vn', null, 'C:/vn/a b.wav')).toEqual([
       'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\p\\scripts\\windows\\play.ps1', 'C:\\vn\\a b.wav',
     ])
-    expect(playArgv('macos', '/p', '/h', null, '/h/a.wav')).toEqual(['sh', '/p/scripts/posix/play.sh', '/h/state/playback.lock', 'afplay', '/h/a.wav'])
-    expect(playArgv('linux', '/p', '/h', 'paplay', '/h/a.wav')).toEqual(['sh', '/p/scripts/posix/play.sh', '/h/state/playback.lock', 'paplay', '/h/a.wav'])
+    expect(playArgv('macos', '/p', '/h', null, '/h/a.wav')).toEqual(['sh', '/p/scripts/posix/play.sh', '/h/state/playback.pid', 'afplay', '/h/a.wav'])
+    expect(playArgv('linux', '/p', '/h', 'paplay', '/h/a.wav')).toEqual(['sh', '/p/scripts/posix/play.sh', '/h/state/playback.pid', 'paplay', '/h/a.wav'])
     expect(playArgv('linux', '/p', '/h', null, '/h/a.wav')).toBeNull()
   })
 

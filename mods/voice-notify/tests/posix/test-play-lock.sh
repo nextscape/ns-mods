@@ -30,7 +30,7 @@ case "$order" in
   *) echo "NG   overlapped: $order"; fail=1 ;;
 esac
 
-# A stale lock (dated 2000) that rmdir cannot remove: a file is inside.
+# A stale lock (dated 2000) that rmdir cannot remove: it is a folder with a file inside.
 mkdir "$work/stale"; : > "$work/stale/keep"; touch -t 200001010000 "$work/stale"
 # The wait is about 20 seconds (a little more where processes start slowly).
 # Past 90 it is given up on, to catch a loop that never ends.

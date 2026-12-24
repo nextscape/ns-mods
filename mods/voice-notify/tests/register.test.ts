@@ -514,7 +514,7 @@ describe('voice-notify', () => {
     await turn($, { durationMs: 10_000 })
     await settle(w)
     const sh = w.runs.find(a => a[0] === 'sh' && a[1]?.endsWith('/scripts/posix/play.sh'))!
-    expect(sh.slice(2, 4)).toEqual([`${ROOT}/state/playback.lock`, 'paplay'])
+    expect(sh.slice(2, 4)).toEqual([`${ROOT}/state/playback.pid`, 'paplay'])
   })
 
   test('a home with Japanese and spaces: the folder is made before curl writes, without --create-dirs', async ($, on) => {

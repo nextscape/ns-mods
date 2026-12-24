@@ -13,7 +13,7 @@ export function playArgv(os: Os, pluginRoot: string, root: string, linuxPlayer: 
   if (os === 'windows') return psArgv(pluginRoot, 'play.ps1', [winPath(wav)])
   const player = os === 'macos' ? 'afplay' : linuxPlayer
   if (!player) return null
-  return ['sh', `${pluginRoot}/scripts/posix/play.sh`, `${root}/state/playback.lock`, player, wav]
+  return ['sh', `${pluginRoot}/scripts/posix/play.sh`, `${root}/state/playback.pid`, player, wav]
 }
 
 export function probeArgv(name: string): string[] {
