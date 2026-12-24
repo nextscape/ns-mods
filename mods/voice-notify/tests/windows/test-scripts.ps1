@@ -27,22 +27,38 @@ try {
   Set-Config "{`"enginePort`":$port}"
   Copy-Item (Join-Path $scripts 'start-engine.ps1') $bin
   Set-Content -LiteralPath (Join-Path $vhome 'server.ps1') -Value @'
-param([string]$Flag, [int]$Port)
-Set-Content -LiteralPath (Join-Path $PSScriptRoot 'args.txt') -Value "$Flag $Port"
-$l = New-Object Net.HttpListener
-$l.Prefixes.Add("http://127.0.0.1:$Port/")
-$l.Start()
-$c = $l.GetContext()
-$b = [Text.Encoding]::UTF8.GetBytes('"0.0.0"')
-$c.Response.ContentType = 'application/json'
-$c.Response.OutputStream.Write($b, 0, $b.Length)
-$c.Response.Close()
-$l.Stop()
+param([int]$Port)
+# Answers until the test leaves a file named stop (or for 4 minutes at most): a probe may give up before the first answer
+try {
+  $l = New-Object Net.HttpListener
+  $l.Prefixes.Add("http://127.0.0.1:$Port/")
+  $l.Start()
+  $until = (Get-Date).AddMinutes(4)
+  $next = $l.BeginGetContext($null, $null)
+  while ((Get-Date) -lt $until -and -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stop'))) {
+    if (-not $next.AsyncWaitHandle.WaitOne(200)) { continue }
+    try {
+      $c = $l.EndGetContext($next)
+      $b = [Text.Encoding]::UTF8.GetBytes('"0.0.0"')
+      $c.Response.ContentType = 'application/json'
+      $c.Response.OutputStream.Write($b, 0, $b.Length)
+      $c.Response.Close()
+    } catch { Add-Content -LiteralPath (Join-Path $PSScriptRoot 'server-errors.txt') -Value "answer: $_" }
+    $next = $l.BeginGetContext($null, $null)
+  }
+  $l.Stop()
+} catch { Add-Content -LiteralPath (Join-Path $PSScriptRoot 'server-errors.txt') -Value "listen: $_" }
 '@
+  # cmd writes down what it was started with: PowerShell would take --port for a parameter of its own
   $engine = Join-Path $vhome 'run.cmd'
-  Set-Content -LiteralPath $engine -Encoding ASCII -Value '@powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1" "%~1" %2'
+  Set-Content -LiteralPath $engine -Encoding ASCII -Value @'
+@echo off
+>"%~dp0args.txt" echo %1 %2
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1" -Port %2
+>"%~dp0stopped.txt" echo stopped
+'@
   Invoke-Script (Join-Path $bin 'start-engine.ps1') @('-EnginePath', $engine, '-Quiet')
-  Check ($LASTEXITCODE -eq 0) "start-engine.ps1 sees the ENGINE answer on the port it was given (exit $LASTEXITCODE)"
+  Check ($LASTEXITCODE -eq 0) "start-engine.ps1 sees the ENGINE answer on the port it was given (exit $LASTEXITCODE) $(Get-Text 'server-errors.txt')"
   Check ((Get-Text 'args.txt') -eq "--port $port") "the ENGINE is started with --port: $(Get-Text 'args.txt')"
 
   # ---- toggle.ps1
@@ -71,6 +87,9 @@ Add-Content -LiteralPath (Join-Path $h 'played.txt') -Value ("{0}:{1}" -f (Split
   Invoke-Script $toggle @('-MicKey', $mic)
   Check ((Get-Text 'played.txt') -match 'mute:True\s+mute:True') 'with mute.whenMicInUse off it is announced in a call too'
 } finally {
+  # The stand-in runs in the home, which cannot be deleted until it has ended
+  Set-Content -LiteralPath (Join-Path $vhome 'stop') -Value 'x'
+  for ($i = 0; $i -lt 50 -and -not (Test-Path -LiteralPath (Join-Path $vhome 'stopped.txt')); $i++) { Start-Sleep -Milliseconds 200 }
   Remove-Item -LiteralPath $mic -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $vhome -Recurse -Force -ErrorAction SilentlyContinue
 }
