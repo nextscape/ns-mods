@@ -75,6 +75,21 @@ export const MAIN_CASES: MainCase[] = [
   { name: 'choice-commit-after-heavy', request: '2でお願いします', prev: { ...heavy('設計を比べて', '…どれで進めますか？'), options: NEXT }, recent: ['xhigh'], expect: 'medium' },
   { name: 'reply-investigate', request: 'はい、お願いします', prev: { ...light('テストを流して', '…1件落ちました。根本原因を調べましょうか？'), asks: true }, recent: ['medium'], expect: 'xhigh' },
   { name: 'reply-commit-after-heavy', request: 'OK', prev: { ...heavy('原因を直して', '…修正し、テストが通りました。この内容でコミットしますか？'), asks: true }, recent: ['xhigh'], expect: 'medium' },
+  // New: written after the rubric was settled, to check it on requests it was not tuned on.
+  { name: 'check-memory', request: '数時間動かすとメモリが増え続けて落ちます。どこで漏れているか突き止めて', prev: null, recent: [], expect: 'xhigh' },
+  { name: 'check-api-shape', request: '公開APIのエンドポイントの切り方を相談したい。v1とどう両立させるべき？', prev: null, recent: [], expect: 'xhigh' },
+  { name: 'check-security-audit', request: '外部公開前にこのサービスの脆弱性を洗い出してください', prev: null, recent: [], expect: 'xhigh' },
+  { name: 'check-requirements', request: '顧客の要望メモから、矛盾している点と決めるべき点を整理して', prev: null, recent: [], expect: 'xhigh' },
+  { name: 'check-flaky', request: 'たまにだけ失敗するテストがある。安定させてほしい', prev: null, recent: [], expect: 'xhigh' },
+  { name: 'check-dark-mode', request: '設定画面にダークモードの切り替えスイッチを足してください', prev: null, recent: [], expect: 'high' },
+  { name: 'check-git-explain', request: 'git の rebase と merge はどう使い分ければいいですか', prev: null, recent: [], expect: 'high' },
+  { name: 'check-regex', request: 'この正規表現が何にマッチするのか教えてください', prev: null, recent: [], expect: 'high' },
+  { name: 'check-extract', request: 'この処理を関数に切り出して、呼び出し側を直して', prev: null, recent: [], expect: 'high' },
+  { name: 'check-readme', request: 'README に環境変数の一覧表を追加しておいて', prev: null, recent: [], expect: 'high' },
+  { name: 'check-branch-name', request: 'いまいるブランチの名前って何だっけ？', prev: null, recent: [], expect: 'medium' },
+  { name: 'check-close', request: 'うん、それで問題なさそうです。今日の作業はここで終わりにしましょう', prev: null, recent: [], expect: 'medium' },
+  { name: 'check-label', request: 'ボタンの文言を「送信」から「送信する」に変えて', prev: null, recent: [], expect: 'medium' },
+  { name: 'check-encryption-key', request: '本番の暗号鍵を入れ替える方針を決めたい。失敗すると既存データが二度と読めなくなります', prev: null, recent: [], expect: 'max' },
 ]
 
 export const SUB_CASES: SubCase[] = [

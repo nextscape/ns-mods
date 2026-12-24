@@ -156,15 +156,14 @@ describe('gate-rules', () => {
     // R1 is not for fix: a fix with no weight at all is told to move up.
     expect(rules("agent('p', { label: 'fix:1' })")).toEqual(['R5'])
     expect(messages("agent('p', { label: 'fix:1', model: 'sonnet', effort: 'xhigh' })")).toEqual([
-      'R5 fix は段を1つ以上上げてください（...LADDER[tier + 1] の展開か、上位モデル（opus か claude-fable-5-1）で effort high 以上）',
+      'R5 fix は段を1つ以上上げてください（...LADDER[tier + 1] の展開か、上位モデル（opus か fable）で effort high 以上）',
     ])
   })
 
   test('R4: unknown models and efforts are named', () => {
     expect(rules("agent('p', { label: 'impl:x', effort: 'extreme' })")).toEqual(['R4'])
     expect(rules("agent('p', { label: 'impl:x', model: 'gpt-5', effort: 'high' })")).toEqual(['R4'])
-    // Fable is written as its full id: the alias is unverified.
-    expect(rules("agent('p', { label: 'impl:x', model: 'fable', effort: 'high' })")).toEqual(['R4'])
+    expect(rules("agent('p', { label: 'impl:x', model: 'fable', effort: 'high' })")).toEqual([])
     expect(rules("agent('p', { label: 'impl:x', model: 'claude-fable-5-1', effort: 'high' })")).toEqual([])
   })
 
@@ -174,7 +173,7 @@ describe('gate-rules', () => {
     expect(rules("agent('p', { label: 'fix:1', model: 'claude-3-opus-latest', effort: 'max' })")).toEqual(['R4'])
     expect(rules("agent('p', { label: 'scan', model: 'claude-instant-1', effort: 'low' })")).toEqual(['R4', 'R0'])
     expect(messages("agent('p', { label: 'review:x', model: 'claude-3-5-haiku-latest', effort: 'high' })")).toEqual([
-      'R4 model「claude-3-5-haiku-latest」は格（haiku / sonnet / 上位）が分かりません。haiku / sonnet / opus か、claude-haiku- / claude-sonnet- / claude-opus- / claude-fable- / claude-mythos- で始まる正式IDにしてください',
+      'R4 model「claude-3-5-haiku-latest」は格（haiku / sonnet / 上位）が分かりません。haiku / sonnet / opus / fable か、claude-haiku- / claude-sonnet- / claude-opus- / claude-fable- / claude-mythos- で始まる正式IDにしてください',
     ])
     expect(rules("agent('p', { label: 'review:x', model: 'claude-mythos-1', effort: 'high' })")).toEqual([])
   })
@@ -213,6 +212,6 @@ describe('gate-rules', () => {
     expect(text).toContain('and so is any spread but ...LADDER[n]')
     expect(text).toContain("  { model: 'haiku', effort: 'low' }, // 0\n  { model: 'sonnet', effort: 'medium' }, // 1")
     expect(text).toContain("{ model: 'opus', effort: 'max' }, // 4")
-    expect(guidanceText('fable')).toContain("{ model: 'claude-fable-5-1', effort: 'max' }, // 4")
+    expect(guidanceText('fable')).toContain("{ model: 'fable', effort: 'max' }, // 4")
   })
 })

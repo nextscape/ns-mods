@@ -155,7 +155,7 @@ describe('C: Workflow guidance', () => {
   test('the section follows /qr top', async ($, on) => {
     world(on, {})
     await run($, 'top fable')
-    expect((await guidance($))?.text).toContain("{ model: 'claude-fable-5-1', effort: 'max' }")
+    expect((await guidance($))?.text).toContain("{ model: 'fable', effort: 'max' }")
   })
 
   test('hooks that come while the stored settings load wait for them, not the defaults', async ($, on) => {

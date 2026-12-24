@@ -7,9 +7,9 @@ import { scanAgentCalls } from './gate-lexer'
 import type { AgentCall } from './gate-lexer'
 import { checkCalls, formatDeny, isSessionScriptPath } from './gate-rules'
 import { guidanceText } from './guidance'
-import { TOP_IDS, applyBounds, asLevel, boundOf, compareStrength, isEffort, isLevel, isTop, isTopFamily, minLevel, rank, up } from './levels'
+import { applyBounds, asLevel, boundOf, compareStrength, isEffort, isLevel, isTop, isTopFamily, minLevel, rank, up } from './levels'
 import type { Bound, Bounds } from './levels'
-import { LABELS, MID_TURN_BUMP, carried, compose, decide, head, levelOf, shortDecision, tail } from './main-effort'
+import { JUDGE_TIMEOUT_MS, LABELS, MID_TURN_BUMP, carried, classifier, compose, decide, head, levelOf, shortDecision, tail } from './main-effort'
 import type { Decision } from './main-effort'
 import { asksOf, claim, isRouted, noticeOf, optionsOf, plan } from './request'
 import type { Origin, Submitted } from './request'
@@ -240,9 +240,13 @@ async function effortRouterInstalled($: EngineInterface): Promise<boolean> {
   }
 }
 
-async function classify($: EngineInterface, text: string, labels: readonly string[]): Promise<string | undefined | Error> {
+// The classifier's reply, or an Error saying why there is none (the call
+// failed, ran past JUDGE_TIMEOUT_MS, or was refused). Not `$.model.classify`,
+// which takes no time limit.
+async function classify($: EngineInterface, text: string, labels: readonly string[]): Promise<string | Error> {
   try {
-    return await $.model.classify(text, labels, { model: 'haiku' })
+    const reply = await $.model.complete({ model: 'haiku', system: classifier(labels), prompt: text, maxTokens: 8, timeoutMs: JUDGE_TIMEOUT_MS })
+    return reply.isAnswered ? reply.text : new Error(reply.reason)
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error))
   }
@@ -1053,7 +1057,7 @@ export const register: Register = on => {
     // effort-router only sets effort, so its pause leaves the guard on.
     if (s.mode === 'on' && s.guard === 'on' && !isTopFamily(e.model)) {
       if (ctx.guardFailed !== e.turnId) {
-        const target = TOP_IDS[s.top]
+        const target = s.top
         // A model without effort sends none; the top model takes this turn's level.
         const added = sent.effort === undefined ? level : null
         const attempt = next(added !== null ? { ...sent, model: target, effort: added } : { ...sent, model: target })

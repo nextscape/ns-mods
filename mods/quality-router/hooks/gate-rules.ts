@@ -23,7 +23,7 @@ const EFFORT_LITERAL = 'effort は文字列で直接書いてください（静�
 const EFFORT_MISSING = 'effort を文字列で書くか、...LADDER[n]（n は数字）を使ってください（重さを静的に確かめるため）'
 const INDEX_LITERAL = 'LADDER の添字は数字で書いてください（添字に式を使えるのは fix: だけです）'
 const INDEX_RANGE = `LADDER の添字は 0〜${RUNG_STRENGTH.length - 1} で書いてください`
-const FIX_UP = 'fix は段を1つ以上上げてください（...LADDER[tier + 1] の展開か、上位モデル（opus か claude-fable-5-1）で effort high 以上）'
+const FIX_UP = 'fix は段を1つ以上上げてください（...LADDER[tier + 1] の展開か、上位モデル（opus か fable）で effort high 以上）'
 const INHERITS = '。model を省くと本体のモデルを引き継ぎます'
 
 const LADDER_SPREAD = /^LADDER\s*\[/
@@ -58,7 +58,7 @@ function headOf(value: Value | undefined): string {
 }
 
 function isModelName(value: string): boolean {
-  return ['haiku', 'sonnet', 'opus'].includes(value) || /^claude-[a-z0-9-]+$/.test(value)
+  return ['haiku', 'sonnet', 'opus', 'fable'].includes(value) || /^claude-[a-z0-9-]+$/.test(value)
 }
 
 // Explicit keys and a rung spread may both be written, and the lexer keeps no
@@ -109,12 +109,12 @@ export function checkCalls(calls: AgentCall[]): Violation[] {
     const unknownTier = model?.kind === 'literal' && !badModel && modelClass(model.value) === null
     const badEffort = effort?.kind === 'literal' && !isEffort(effort.value)
     if (model?.kind === 'literal' && badModel) {
-      add('R4', `model「${model.value}」は使えません。haiku / sonnet / opus か、claude- で始まる正式IDにしてください`)
+      add('R4', `model「${model.value}」は使えません。haiku / sonnet / opus / fable か、claude- で始まる正式IDにしてください`)
     }
     if (model?.kind === 'literal' && unknownTier) {
       add(
         'R4',
-        `model「${model.value}」は格（haiku / sonnet / 上位）が分かりません。haiku / sonnet / opus か、claude-haiku- / claude-sonnet- / claude-opus- / claude-fable- / claude-mythos- で始まる正式IDにしてください`,
+        `model「${model.value}」は格（haiku / sonnet / 上位）が分かりません。haiku / sonnet / opus / fable か、claude-haiku- / claude-sonnet- / claude-opus- / claude-fable- / claude-mythos- で始まる正式IDにしてください`,
       )
     }
     if (effort?.kind === 'literal' && badEffort) {

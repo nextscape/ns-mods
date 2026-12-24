@@ -48,7 +48,11 @@ function world(on: On, opts: Opts = {}) {
   })
   on('session.id', async () => ({ value: opts.sessionId?.() ?? 'sess-r' }))
   on('session.cwd', async () => ({ value: 'C:/work/app' }))
-  on('model.classify', async ($, e) => ({ value: e.labels.includes('heavy') ? 'light' : e.labels.includes('chore') ? 'chore' : 'high' }))
+  on('model.complete', async ($, e) => {
+    const system = String(e.system)
+    const text = system.includes('heavy') ? 'light' : system.includes('chore') ? 'chore' : 'high'
+    return { value: { isAnswered: true, text, usage: {} } } as never
+  })
   on('turn.start', async ($, e) => ({ turnId: e.turnId }))
   on('turn.step', async function* ($, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }

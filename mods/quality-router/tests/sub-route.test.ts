@@ -88,12 +88,12 @@ describe('sub-route', () => {
   })
 
   test('the peak follows the top model and a max main level', () => {
-    expect(assign('review', 'heavy', 'max', 'fable')).toEqual({ tier: 4, model: 'claude-fable-5-1', effort: 'max' })
+    expect(assign('review', 'heavy', 'max', 'fable')).toEqual({ tier: 4, model: 'fable', effort: 'max' })
     expect(assign('refute', 'light', 'max', 'opus')).toEqual({ tier: 3, model: 'opus', effort: 'xhigh' })
     expect(assign('refute', 'heavy', 'max', 'opus')).toEqual({ tier: 4, model: 'opus', effort: 'max' })
-    expect(assign('refute', 'heavy', 'max', 'fable')).toEqual({ tier: 4, model: 'claude-fable-5-1', effort: 'max' })
+    expect(assign('refute', 'heavy', 'max', 'fable')).toEqual({ tier: 4, model: 'fable', effort: 'max' })
     expect(assign('decide', 'heavy', 'max', 'opus')).toEqual({ tier: 4, model: 'opus', effort: 'max' })
-    expect(assign('verify', 'heavy', null, 'fable')).toEqual({ tier: 2, model: 'claude-fable-5-1', effort: 'high' })
+    expect(assign('verify', 'heavy', null, 'fable')).toEqual({ tier: 2, model: 'fable', effort: 'high' })
   })
 
   test('an unknown weight counts as heavy; an unknown kind is left alone', () => {
@@ -106,13 +106,13 @@ describe('sub-route', () => {
   test('an assignment reads as a strength; an inherited model counts as the top tier', () => {
     expect(strengthOfAssignment({ tier: 1, model: 'sonnet', effort: 'medium' })).toEqual({ cls: 2, effort: 'medium' })
     expect(strengthOfAssignment({ tier: 2, effort: 'high' })).toEqual({ cls: 3, effort: 'high' })
-    expect(strengthOfAssignment({ tier: 4, model: 'claude-fable-5-1', effort: 'max' })).toEqual({ cls: 3, effort: 'max' })
+    expect(strengthOfAssignment({ tier: 4, model: 'fable', effort: 'max' })).toEqual({ cls: 3, effort: 'max' })
     expect(strengthOfAssignment({ tier: 2 })).toEqual({ cls: 3, effort: 'high' })
   })
 
   test('a retry climbs one rung and stops at the top', () => {
     expect(escalate(1, 'opus')).toEqual({ tier: 2, model: 'opus', effort: 'high' })
-    expect(escalate(3, 'fable')).toEqual({ tier: 4, model: 'claude-fable-5-1', effort: 'max' })
+    expect(escalate(3, 'fable')).toEqual({ tier: 4, model: 'fable', effort: 'max' })
     expect(escalate(4, 'opus')).toEqual({ tier: 4, model: 'opus', effort: 'max' })
     // Rungs 2 and 3 are Opus whatever the top model, so a retry of a
     // Fable child at rung 2 (light review, light decide, heavy verify) runs on

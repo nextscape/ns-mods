@@ -4,17 +4,6 @@ import type { Effort, Level, Top } from '../types'
 export const LEVELS: readonly Level[] = ['medium', 'high', 'xhigh', 'max']
 export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
-// turn.step needs full ids. agent.spawn and Workflow agent() take aliases,
-// except Fable, whose alias is unverified.
-export const TOP_IDS: Readonly<Record<Top, string>> = {
-  opus: 'claude-opus-5-5',
-  fable: 'claude-fable-5-1',
-}
-export const TOP_SPAWN: Readonly<Record<Top, string>> = {
-  opus: 'opus',
-  fable: 'claude-fable-5-1',
-}
-
 export function isLevel(value: unknown): value is Level {
   return typeof value === 'string' && (LEVELS as readonly string[]).includes(value)
 }
@@ -81,6 +70,9 @@ export function isTopFamily(model: string): boolean {
   return /^claude-(opus|fable|mythos)-/.test(model) || model === 'opus' || model === 'fable'
 }
 
+// A top model is named by its alias (`opus`, `fable`), which turn.step,
+// agent.spawn and agent() all take: it follows the latest version, and a
+// provider's own ids.
 export type Rung = { model: string; effort: Effort }
 
 // The ladder: model first, then effort; the last rung is the top model.
@@ -90,7 +82,7 @@ export function ladder(top: Top): readonly Rung[] {
     { model: 'sonnet', effort: 'medium' },
     { model: 'opus', effort: 'high' },
     { model: 'opus', effort: 'xhigh' },
-    { model: TOP_SPAWN[top], effort: 'max' },
+    { model: top, effort: 'max' },
   ]
 }
 

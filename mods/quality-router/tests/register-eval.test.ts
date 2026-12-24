@@ -12,7 +12,11 @@ function world(on: On, answer: string | ((text: string, labels: readonly string[
   mock.store(on)
   mock.clock(on)
   on('fs.write', async () => ({ value: undefined }))
-  on('model.classify', async ($, e) => ({ value: typeof answer === 'string' ? answer : answer(e.text, e.labels) }))
+  on('model.complete', async ($, e) => {
+    const labels = String(e.system).split('one of: ')[1]!.split('.')[0]!.split(', ')
+    const text = typeof answer === 'string' ? answer : answer(String(e.prompt), labels)
+    return { value: { isAnswered: true, text, usage: {} } } as never
+  })
   on('ui.status', async () => ({ value: undefined }))
 }
 
@@ -34,7 +38,7 @@ const run = ($: Engine, args: string) =>
 
 describe('eval', () => {
   test('the sets are large enough and cover every level, kind and weight', () => {
-    expect(MAIN_CASES.length).toBeGreaterThanOrEqual(30)
+    expect(MAIN_CASES.length).toBeGreaterThanOrEqual(44)
     expect(new Set(MAIN_CASES.map(c => c.expect))).toEqual(new Set(['medium', 'high', 'xhigh', 'max']))
     expect(SUB_CASES.length).toBe(21)
     for (const kind of SUB_KINDS) {
@@ -47,7 +51,7 @@ describe('eval', () => {
   test('eval main scores every case and fails when anything is judged too low', async ($, on) => {
     world(on, 'medium')
     const { text } = await run($, 'eval main')
-    expect(text).toMatch(/^eval main: \d+\/30 match, \d+ judged too low/)
+    expect(text).toMatch(/^eval main: \d+\/44 match, \d+ judged too low/)
     expect(text).toContain('判定: 不合格')
     expect(text).toContain('LOW max-fix-failed-again')
   })
@@ -55,7 +59,7 @@ describe('eval', () => {
   test('eval main passes when every case matches', async ($, on) => {
     world(on, text => mainCase(text).expect)
     const { text } = await run($, 'eval main')
-    expect(text).toContain('eval main: 30/30 match, 0 judged too low')
+    expect(text).toContain('eval main: 44/44 match, 0 judged too low')
     expect(text).toContain('判定: 合格')
   })
 
@@ -65,7 +69,7 @@ describe('eval', () => {
       return one.name === 'max-prod-incident' ? 'xhigh' : one.expect
     })
     const { text } = await run($, 'eval main')
-    expect(text).toContain('eval main: 29/30 match, 1 judged too low')
+    expect(text).toContain('eval main: 43/44 match, 1 judged too low')
     expect(text).toContain('判定: 不合格')
     expect(text).toContain('LOW max-prod-incident: expect max, judged xhigh')
   })
@@ -74,22 +78,22 @@ describe('eval', () => {
     // Every case judged one level up where it can be: none too low, few matches.
     world(on, text => ({ medium: 'high', high: 'xhigh', xhigh: 'max', max: 'max' })[mainCase(text).expect])
     const { text } = await run($, 'eval main')
-    expect(text).toMatch(/^eval main: \d+\/30 match, 0 judged too low/)
+    expect(text).toMatch(/^eval main: \d+\/44 match, 0 judged too low/)
     expect(text).toContain('判定: 不合格')
   })
 
   // One level up is never too low, so these move only the match rate.
-  test('eval main passes from 80% match: 24 of 30 passes, 23 of 30 does not', async ($, on) => {
+  test('eval main passes from 80% match: 36 of 44 passes, 35 of 44 does not', async ($, on) => {
     const up = { medium: 'high', high: 'xhigh', xhigh: 'max', max: 'max' } as const
     const missable = MAIN_CASES.filter(c => c.expect !== 'max').map(c => c.name)
-    let misses = 6
+    let misses = 8
     world(on, text => {
       const one = mainCase(text)
       return missable.slice(0, misses).includes(one.name) ? up[one.expect] : one.expect
     })
-    expect((await run($, 'eval main')).text).toContain('eval main: 24/30 match, 0 judged too low\n判定: 合格')
-    misses = 7
-    expect((await run($, 'eval main')).text).toContain('eval main: 23/30 match, 0 judged too low\n判定: 不合格')
+    expect((await run($, 'eval main')).text).toContain('eval main: 36/44 match, 0 judged too low\n判定: 合格')
+    misses = 9
+    expect((await run($, 'eval main')).text).toContain('eval main: 35/44 match, 0 judged too low\n判定: 不合格')
   })
 
   // Judging a case as refute, at its own weight, is never weaker than its

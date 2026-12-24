@@ -27,9 +27,11 @@ function world(on: On, answers: Answers) {
     status: [] as Array<string | undefined>,
   }
   const pending: Array<() => void> = []
-  on('model.classify', async ($, e) => {
-    seen.inputs.push(e.text)
-    seen.asked.push({ text: e.text, labels: e.labels, model: e.options?.model })
+  on('model.complete', async ($, e) => {
+    const labels = String(e.system).split('one of: ')[1]!.split('.')[0]!.split(', ')
+    const text = String(e.prompt)
+    seen.inputs.push(text)
+    seen.asked.push({ text, labels, model: e.model })
     const together = answers.together
     if (together !== undefined) {
       await new Promise<void>(resolve => {
@@ -37,10 +39,10 @@ function world(on: On, answers: Answers) {
         if (pending.length >= together) for (const release of pending.splice(0)) release()
       })
     }
-    const queue = e.labels.includes('heavy') ? queues.weights : e.labels.includes('chore') ? queues.kinds : e.labels.includes('medium') ? queues.main : []
+    const queue = labels.includes('heavy') ? queues.weights : labels.includes('chore') ? queues.kinds : labels.includes('medium') ? queues.main : []
     const answer = queue.shift()
     if (answer instanceof Error) throw answer
-    return { value: answer }
+    return { value: { isAnswered: true, text: answer ?? '', usage: {} } } as never
   })
   on('agent.spawn', async ($, e) => {
     if (e.description.startsWith('deny')) return { deny: 'refused' }
@@ -136,7 +138,7 @@ describe('D: Agent-tool subagents', () => {
     await childStep($, 'agent-1')
     await run($, 'top fable')
     await spawn($, { description: 'review design' })
-    expect(seen.spawned).toEqual(['opus', 'claude-fable-5-1'])
+    expect(seen.spawned).toEqual(['opus', 'fable'])
     expect(seen.efforts).toEqual(['xhigh'])
   })
 

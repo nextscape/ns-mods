@@ -11,15 +11,32 @@ import type { Route } from './request'
 // and their definitions lead the text it reads.
 export const LABELS: readonly string[] = LEVELS
 
+// The classifier's own instruction: the [rubric] in its input defines the labels.
+export function classifier(labels: readonly string[]): string {
+  return `Classify the text by its [rubric]. Answer with exactly one word, one of: ${labels.join(', ')}. No other words.`
+}
+
+// A judgment is waited for (by the turn's first request, or by a subagent's
+// start), and a hook's time limit stops while a `$` call runs, so the call is
+// bounded by its own clock; past it there is no judgment, as for a failed call.
+export const JUDGE_TIMEOUT_MS = 4_000
+
+// The label a reply names: its first word, whatever case, marks or
+// punctuation wrap it ("High.", "**xhigh**").
+export function labelOf<T extends string>(labels: readonly T[], reply: string | undefined): T | undefined {
+  const first = reply?.toLowerCase().match(/^[^a-z]*([a-z]+)/)?.[1]
+  return labels.find(label => label === first)
+}
+
 // Set from docs/decisions/effort-cache.md (Task 1).
 export const DOWN_CONFIRM_TURNS: 1 | 2 = 1
 export const MID_TURN_BUMP = true
 
 const RUBRIC = [
-  '[rubric] Judge how much reasoning the [request] needs, reading it in the context of [prev]:',
-  'medium = no code change or a one-spot text fix: a quick answer, a confirmation, a typo, a commit, thanks or closing;',
-  'high = an ordinary code change or explanation: a rename, adding a test, explaining or reviewing code;',
-  'xhigh = anything that must find a cause (a failing test, an error, a stack trace, "it does not work"), design or planning, a multi-file change, deep analysis, or a follow-up that continues such work (implementing an option just chosen from a design, a fix that still fails);',
+  '[rubric] Judge how much reasoning the [request] needs, reading it in the context of [prev]. Judge by the thinking it takes, not by whether code changes:',
+  'medium = nothing to work out: a fact or status answered in a line or two, a confirmation, a typo or one-spot text fix, a commit or push, thanks or closing;',
+  'high = ordinary work with a clear approach: a small code change, a rename, adding a test, explaining how code, a setting or a concept works, reviewing one function or a small diff;',
+  'xhigh = anything that must find a cause (a failing test, an error, a stack trace, slowness, "it does not work"), design or planning, reviewing a plan, a design, a schema or a procedure for gaps, a multi-file change, deep analysis, or a follow-up that continues such work (implementing an option just chosen from a design, a fix that still fails);',
   'max = a cause still not found after a fix already failed ([prev] tool_errors above 0 and the same problem goes on), an irreversible design, migration or data decision, or an explicit request for the deepest possible analysis.',
 ].join(' ')
 
@@ -39,8 +56,7 @@ const REQUEST_HEAD_CHARS = 600
 const REQUEST_TAIL_CHARS = 200
 
 export function levelOf(label: string | undefined): Level | undefined {
-  const first = label?.split(':')[0]?.trim()
-  return LEVELS.find(level => level === first)
+  return labelOf(LEVELS, label)
 }
 
 // Code and stack traces become markers: the signal stays, the tokens go.

@@ -1,8 +1,8 @@
 import type { Effort, Level, Top } from '../types'
 import type { Kind } from './kinds'
-import { TOP_SPAWN, ladder, modelClass } from './levels'
+import { ladder, modelClass } from './levels'
 import type { Strength } from './levels'
-import { compact } from './main-effort'
+import { compact, labelOf } from './main-effort'
 
 // What a subagent started with the Agent tool runs on,
 // from two judgments made at once: the kind of its work and its weight.
@@ -71,24 +71,19 @@ export function composeWeight(e: TaskFacts): string {
   return composeTask(WEIGHT_RUBRIC, e)
 }
 
-function pick<T extends string>(labels: readonly T[], label: string | undefined): T | undefined {
-  const first = label?.split(':')[0]?.trim()
-  return labels.find(one => one === first)
-}
-
 export function subKindOf(label?: string): SubKind | undefined {
-  return pick(SUB_KINDS, label)
+  return labelOf(SUB_KINDS, label)
 }
 
 export function weightOf(label?: string): Weight | undefined {
-  return pick(WEIGHTS, label)
+  return labelOf(WEIGHTS, label)
 }
 
 // The assignment table. A weight that could not be judged counts as heavy, so a
 // doubt never lowers the quality; a kind that could not be judged is left alone.
 export function assign(kind: SubKind | undefined, weight: Weight | undefined, mainLevel: Level | null, top: Top): Assignment | null {
   if (kind === undefined) return null
-  const t = TOP_SPAWN[top]
+  const t = top
   const peak: Assignment = mainLevel === 'max' ? { tier: 4, model: t, effort: 'max' } : { tier: 3, model: t, effort: 'xhigh' }
   const heavy = weight !== 'light'
   switch (kind) {

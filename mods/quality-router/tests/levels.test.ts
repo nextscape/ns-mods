@@ -2,7 +2,6 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import {
   LEVELS,
-  TOP_IDS,
   applyBounds,
   asLevel,
   boundOf,
@@ -88,9 +87,8 @@ describe('levels', () => {
       { model: 'opus', effort: 'xhigh' },
       { model: 'opus', effort: 'max' },
     ])
-    expect(ladder('fable')[4]).toEqual({ model: 'claude-fable-5-1', effort: 'max' })
+    expect(ladder('fable')[4]).toEqual({ model: 'fable', effort: 'max' })
     // Only the last rung follows the top model: Fable costs 2.5 times Opus.
     expect(ladder('fable').slice(0, 4)).toEqual(ladder('opus').slice(0, 4))
-    expect(TOP_IDS.fable).toBe('claude-fable-5-1')
   })
 })

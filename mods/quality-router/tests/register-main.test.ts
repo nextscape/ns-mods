@@ -57,17 +57,20 @@ function world(on: On, answers: Array<string | undefined | Error>, opts: Opts = 
     clock,
     sent: [] as Sent[],
     inputs: [] as string[],
+    timeouts: [] as Array<number | undefined>,
     status: [] as Array<string | undefined>,
     toasts: [] as string[],
     spawned: [] as Array<string | undefined>,
   }
-  on('model.classify', async ($, e) => {
-    seen.inputs.push(e.text)
+  on('model.complete', async ($, e) => {
+    seen.inputs.push(String(e.prompt))
+    seen.timeouts.push(e.timeoutMs)
+    const labels = String(e.system).split('one of: ')[1]!.split('.')[0]!.split(', ')
     const ms = delays.shift() ?? 0
     if (ms > 0) await clock.sleep(ms)
-    const answer = e.labels.includes('heavy') ? weights.shift() : e.labels.includes('chore') ? kinds.shift() : answers.shift()
+    const answer = labels.includes('heavy') ? weights.shift() : labels.includes('chore') ? kinds.shift() : answers.shift()
     if (answer instanceof Error) throw answer
-    return { value: answer }
+    return { value: { isAnswered: true, text: answer ?? '', usage: USAGE } } as never
   })
   if (opts.settings !== undefined) on('settings.read', async () => ({ value: opts.settings as never }))
   if (opts.commands !== undefined) on('command.list', async () => ({ value: opts.commands as never }))
@@ -234,6 +237,14 @@ describe('A: main-loop effort', () => {
     expect(seen.inputs.length).toBe(2)
     expect(seen.sent.at(-1)?.effort).toBe('high')
     expect(seen.status.at(-1)).toContain('main high')
+  })
+
+  test('a judgment is bounded in time', async ($, on) => {
+    const seen = world(on, ['high'], { kinds: ['chore'], weights: ['light'] })
+    await turn($, LONG)
+    await $.agent.spawn(spawnArgs('list hooks'))
+    expect(seen.timeouts.length).toBe(3)
+    expect(seen.timeouts.every(ms => typeof ms === 'number' && ms > 0 && ms < 5000)).toBe(true)
   })
 
   test('a failed or unmatched judgment keeps the previous level, not the session effort', async ($, on) => {
@@ -633,7 +644,7 @@ describe('A: paused while effort-router is registered', () => {
     expect(seen.spawned).toEqual(['sonnet'])
     // The guard is not effort routing: a Sonnet main still goes out on the top model.
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(seen.sent.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh', agentId: undefined })
+    expect(seen.sent.at(-1)).toEqual({ model: 'opus', effort: 'xhigh', agentId: undefined })
   })
 })
 
@@ -641,13 +652,13 @@ describe('A: main model guard', () => {
   test('a Sonnet main request goes out on the top model', async ($, on) => {
     const { sent } = world(on, ['high', 'high', 'high'], { store: GUARD_ON })
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(sent.map(s => s.model)).toEqual(['claude-opus-5-5'])
+    expect(sent.map(s => s.model)).toEqual(['opus'])
     await run($, 'top fable')
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(sent.at(-1)?.model).toBe('claude-fable-5-1')
+    expect(sent.at(-1)?.model).toBe('fable')
     await run($, 'top opus')
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(sent.at(-1)?.model).toBe('claude-opus-5-5')
+    expect(sent.at(-1)?.model).toBe('opus')
   })
 
   test('an older Opus fallback is left alone', async ($, on) => {
@@ -657,9 +668,9 @@ describe('A: main model guard', () => {
   })
 
   test('when the top model fails, the original model is resent and the user is told', async ($, on) => {
-    const seen = world(on, ['high'], { store: GUARD_ON, failModel: 'claude-opus-5-5' })
+    const seen = world(on, ['high'], { store: GUARD_ON, failModel: 'opus' })
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5'])
     expect(seen.toasts).toContain('上位モデルに戻せなかったため、claude-sonnet-5-5 のまま続けます')
     expect(seen.status.at(-1)).toContain('main sonnet! high')
   })
@@ -680,9 +691,9 @@ describe('A: main model guard', () => {
   })
 
   test('a top-model request that gets no response is resent on the original model', async ($, on) => {
-    const seen = world(on, ['high'], { store: GUARD_ON, emptyModel: 'claude-opus-5-5' })
+    const seen = world(on, ['high'], { store: GUARD_ON, emptyModel: 'opus' })
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5'])
     expect(seen.toasts).toContain('上位モデルに戻せなかったため、claude-sonnet-5-5 のまま続けます')
   })
 
@@ -691,23 +702,23 @@ describe('A: main model guard', () => {
   // the engine streams ahead of a response's content (its API error item).
   test("the failed attempt's items ahead of any content are dropped; only the resent answer goes up", async ($, on) => {
     const seen = world(on, ['high'], { store: GUARD_ON,
-      emptyModel: 'claude-opus-5-5',
+      emptyModel: 'opus',
       chunks: {
-        'claude-opus-5-5': [{ kind: 'stop', stopReason: null, usage: null }],
+        'opus': [{ kind: 'stop', stopReason: null, usage: null }],
         'claude-sonnet-5-5': [{ kind: 'text', index: 0, text: 'ok' }],
       },
     })
     const turnId = `t${++ids}`
     await $.turn.start({ text: LONG, turnId })
     const chunks = await step($, turnId, 0, 'claude-sonnet-5-5')
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5'])
     expect(chunks).toEqual([{ kind: 'text', index: 0, text: 'ok' }])
   })
 
   test('a successful attempt passes every chunk on, in order', async ($, on) => {
     const stop = { kind: 'stop', stopReason: 'end_turn', usage: null } as const
     world(on, ['high'], { store: GUARD_ON,
-      chunks: { 'claude-opus-5-5': [stop, { kind: 'thinking', index: 0, text: 'hm' }, { kind: 'text', index: 1, text: 'ok' }, stop] },
+      chunks: { 'opus': [stop, { kind: 'thinking', index: 0, text: 'hm' }, { kind: 'text', index: 1, text: 'ok' }, stop] },
     })
     const turnId = `t${++ids}`
     await $.turn.start({ text: LONG, turnId })
@@ -716,7 +727,7 @@ describe('A: main model guard', () => {
   })
 
   test('a successful attempt with no content still passes its items on', async ($, on) => {
-    world(on, ['high'], { store: GUARD_ON, chunks: { 'claude-opus-5-5': [{ kind: 'stop', stopReason: 'end_turn', usage: null }] } })
+    world(on, ['high'], { store: GUARD_ON, chunks: { 'opus': [{ kind: 'stop', stopReason: 'end_turn', usage: null }] } })
     const turnId = `t${++ids}`
     await $.turn.start({ text: LONG, turnId })
     const chunks = await step($, turnId, 0, 'claude-sonnet-5-5')
@@ -725,8 +736,8 @@ describe('A: main model guard', () => {
 
   test('an attempt that fails after showing part of its answer is not resent', async ($, on) => {
     const seen = world(on, ['high'], { store: GUARD_ON,
-      failModel: 'claude-opus-5-5',
-      chunks: { 'claude-opus-5-5': [{ kind: 'text', index: 0, text: 'part' }] },
+      failModel: 'opus',
+      chunks: { 'opus': [{ kind: 'text', index: 0, text: 'part' }] },
     })
     const turnId = `t${++ids}`
     await $.turn.start({ text: LONG, turnId })
@@ -742,11 +753,11 @@ describe('A: main model guard', () => {
     // The step fails as the attempt did: the engine's own error handling takes it.
     expect(error).toBeDefined()
     expect(shown).toEqual([{ kind: 'text', index: 0, text: 'part' }])
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus'])
     expect(seen.toasts).toContain('上位モデルに戻せなかったため、claude-sonnet-5-5 のまま続けます')
     // The turn's next request goes out on the original model.
     await step($, turnId, 1, 'claude-sonnet-5-5')
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5'])
   })
 
   test('the engine keeping the original model counts as a fallback, told once a turn', async ($, on) => {
@@ -756,7 +767,7 @@ describe('A: main model guard', () => {
     await step($, turnId, 0, 'claude-sonnet-5-5')
     await step($, turnId, 1, 'claude-sonnet-5-5')
     await complete($, turnId)
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5'])
     expect(seen.toasts.filter(t => t === '上位モデルに戻せなかったため、claude-sonnet-5-5 のまま続けます').length).toBe(1)
     expect(seen.status.at(-1)).toContain('main sonnet! high')
     const { text } = await run($, 'log main')
@@ -765,18 +776,18 @@ describe('A: main model guard', () => {
   })
 
   test('after the top model fails, the rest of the turn stays on the original model, told once', async ($, on) => {
-    const seen = world(on, ['high', 'high'], { store: GUARD_ON, failModel: 'claude-opus-5-5' })
+    const seen = world(on, ['high', 'high'], { store: GUARD_ON, failModel: 'opus' })
     const turnId = `t${++ids}`
     await $.turn.start({ text: LONG, turnId })
     for (let i = 0; i < 3; i += 1) await step($, turnId, i, 'claude-sonnet-5-5')
     await complete($, turnId)
     const fallbacks = () => seen.toasts.filter(t => t.startsWith('上位モデルに戻せなかった')).length
-    expect(seen.sent.map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5'])
     expect(fallbacks()).toBe(1)
     expect(seen.status.at(-1)).toContain('main sonnet! high')
     // The next turn tries the top model again.
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(seen.sent.slice(-2).map(s => s.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    expect(seen.sent.slice(-2).map(s => s.model)).toEqual(['opus', 'claude-sonnet-5-5'])
     expect(fallbacks()).toBe(2)
   })
 
@@ -792,7 +803,7 @@ describe('A: main model guard', () => {
       await complete($, turnId)
     }
     expect(sent).toEqual([
-      { model: 'claude-opus-5-5', effort: 'high', agentId: undefined },
+      { model: 'opus', effort: 'high', agentId: undefined },
       { model: 'claude-haiku-4-5', effort: undefined, agentId: undefined },
     ])
   })
@@ -890,7 +901,7 @@ describe('E: commands', () => {
     await run($, 'ceiling high')
     await turn($, LONG)
     const { text } = await run($, 'log main')
-    expect(text).toContain('- -> xhigh (judged medium) by skill [skill brainstorming]\tauto\tclaude-opus-5-5 (guarded)\t')
+    expect(text).toContain('- -> xhigh (judged medium) by skill [skill brainstorming]\tauto\topus (guarded)\t')
     expect(text).toContain('xhigh -> high (judged medium) by ceiling [skill brainstorming]\tauto\tclaude-opus-5-5\t')
   })
 
@@ -936,6 +947,6 @@ describe('public defaults', () => {
     expect(seen.sent.at(-1)?.model).toBe('claude-sonnet-5-5')
     await run($, 'guard on')
     await turn($, LONG, { model: 'claude-sonnet-5-5' })
-    expect(seen.sent.at(-1)?.model).toBe('claude-opus-5-5')
+    expect(seen.sent.at(-1)?.model).toBe('opus')
   })
 })
