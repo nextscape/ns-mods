@@ -33,8 +33,11 @@ jobs:
           claude --version
           claude plugin validate .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # --strict は型エラーなどの警告も失敗にする。通ることを確かめた mod から足す。
+          $strict = @("effort-router", "quality-router")
           foreach ($mod in Get-ChildItem mods -Directory) {
-            claude plugin validate $mod.FullName
+            if ($strict -contains $mod.Name) { claude plugin validate --strict $mod.FullName }
+            else { claude plugin validate $mod.FullName }
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 

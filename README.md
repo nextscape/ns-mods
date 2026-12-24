@@ -97,7 +97,7 @@ claude plugin validate mods/<mod>           # マニフェストとフックの�
 claude plugin test mods/<mod>               # tests/*.test.ts の実行
 ```
 
-`mods/<mod>/tsconfig.json` と `mods/<mod>/.claude-plugin/types/` は、エンジンが mod を読み込んだときに生成します。リポジトリには含めません。型を生成するコマンドが無いため、型検査（`tsc`）は CI では回していません。手元で mod を一度読み込んでから実行してください（各 mod の README の「開発」）。
+`mods/<mod>/tsconfig.json` と `mods/<mod>/.claude-plugin/types/` は、エンジンが mod を読み込んだときに生成します。リポジトリには含めません。型検査は `claude plugin validate --strict` でもできます。CI では effort-router と quality-router に使っています。`tsc` は、型を生成するコマンドが無いため CI では回していません。手元で mod を一度読み込んでから実行してください（各 mod の README の「開発」）。
 
 ### mod を追加するとき
 
