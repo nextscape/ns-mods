@@ -190,8 +190,21 @@ export function agentReportFallback(pick: string | null, speech: SpeechConfig): 
   return pick.length > cap + 1 ? null : pick
 }
 
+// What a tool is called aloud. An MCP tool's full name
+// (mcp__claude_ai_Microsoft_365__outlook_send_mail) is too long to listen to,
+// so only its server is named, without what the engine puts before it.
+function toolLabel(cfg: Config, toolName: string): string {
+  const label = cfg.notification.toolLabels[toolName]
+  if (label) return label
+  const server = /^mcp__(.+?)__/.exec(toolName)?.[1]
+  if (!server) return toolName
+  const name = server.replace(/^(?:claude_ai|plugin)_(?=.)/, '').replace(/[_-]+/g, ' ').trim()
+  return name ? `${name}の操作` : toolName
+}
+
 export function permissionText(cfg: Config, toolName: string): string {
-  return `${cfg.notification.toolLabels[toolName] ?? toolName}の許可待ちです。`
+  const label = toolLabel(cfg, toolName)
+  return label.endsWith('待ち') ? `${label}です。` : `${label}の許可待ちです。`
 }
 
 export type NoticeKind = 'idle' | 'permission' | 'notification'

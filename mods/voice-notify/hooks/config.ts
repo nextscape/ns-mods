@@ -273,11 +273,16 @@ export const DEFAULT_CONFIG: Config = {
   notification: {
     toolLabels: {
       Bash: 'コマンド実行',
+      PowerShell: 'コマンド実行',
       Edit: 'ファイル編集',
       Write: 'ファイル書き込み',
       Read: 'ファイル読み取り',
       WebFetch: 'ウェブ取得',
       WebSearch: 'ウェブ検索',
+      NotebookEdit: 'ノートブック編集',
+      // A label that ends in 待ち is the whole of what is said.
+      AskUserQuestion: '質問への回答待ち',
+      ExitPlanMode: '計画の承認待ち',
     },
   },
 }
@@ -326,8 +331,9 @@ const KIND_NAME: Record<Kind, string> = {
 const FREE_FORM = new Set(['phrases'])
 
 // What is wrong with merged settings, one line each (empty when nothing is):
-// each key keeps the kind its default has, and both voices name a speaker
-// that `speakers` defines with a numeric id.
+// each key keeps the kind its default has, and `speaker` names one that
+// `speakers` defines with a numeric id. (A speakerInterim it does not define
+// still plays, in the final voice: doctor says so.)
 export function configErrors(merged: Record<string, unknown>, defaults: Record<string, unknown> = DEFAULT_CONFIG, at = ''): string[] {
   const out: string[] = []
   for (const [k, d] of Object.entries(defaults)) {

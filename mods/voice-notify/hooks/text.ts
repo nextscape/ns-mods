@@ -95,12 +95,13 @@ const WORD_CHAR = /[A-Za-z0-9_]/
 // be read as English words. Where a word begins or ends with a letter, digit
 // or _, one more of those beside it leaves it alone (FIX in PREFIX, 3件 in
 // 13件; \b would count Japanese as word characters). A Japanese edge has no
-// such limit (未達 in KPI未達).
+// such limit (未達 in KPI未達). A word given an empty reading is left as it
+// is, as in convertAlone (to switch a shipped one off).
 export function convertReading(text: string, r: ReadingConfig): string {
   if (!text) return text
   let out = text
   for (const [word, reading] of Object.entries(r.readings)) {
-    if (!word) continue
+    if (!word || !reading) continue
     const before = WORD_CHAR.test(word[0]!) ? '(?<![A-Za-z0-9_])' : ''
     const after = WORD_CHAR.test(word[word.length - 1]!) ? '(?![A-Za-z0-9_])' : ''
     out = out.replace(new RegExp(`${before}${escape(word)}${after}`, 'gi'), () => reading)

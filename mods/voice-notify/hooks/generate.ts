@@ -9,7 +9,7 @@ import { jobsStamp, phraseBusy, phraseJobs } from './phrases'
 import type { PhraseJob, PhraseState } from './phrases'
 import type { Ctx, Runtime } from './runtime'
 import { speechText } from './text'
-import { synthParams } from './voicevox'
+import { isDeadPart, synthParams } from './voicevox'
 
 const progressPath = (root: string) => `${root}/state/phrases-progress`
 const stampPath = (root: string) => `${root}/state/phrases-stamp`
@@ -44,12 +44,14 @@ export async function phraseState($: EngineInterface, ctx: Ctx): Promise<PhraseS
   }
 }
 
-// Every wav under the folders of the voices in use, at any depth: `force`
-// deletes those no job names. Playing picks from all the wav files in a folder, so an
+// Every wav under the folders of the voices in use, at any depth, and the part
+// files left by a run that was killed. `force` deletes the wavs no job names. Playing picks from all the wav files in a folder, so an
 // old NN.wav would keep saying a phrase that is gone: one left after the
 // wording shrank, or a whole folder config.json emptied, which no job names.
-async function phraseWavs($: EngineInterface, root: string, jobs: readonly PhraseJob[]): Promise<string[]> {
-  const out: string[] = []
+async function phraseFiles($: EngineInterface, root: string, jobs: readonly PhraseJob[]): Promise<{ wavs: string[]; dead: string[] }> {
+  const wavs: string[] = []
+  const dead: string[] = []
+  const now = await $.clock.now()
   const walk = async (dir: string): Promise<void> => {
     let entries: Awaited<ReturnType<EngineInterface['fs']['list']>>
     try {
@@ -60,24 +62,28 @@ async function phraseWavs($: EngineInterface, root: string, jobs: readonly Phras
     }
     for (const f of entries) {
       if (f.kind === 'dir') await walk(`${dir}/${f.name}`)
-      else if (f.kind === 'file' && f.name.endsWith('.wav')) out.push(`${dir}/${f.name}`)
+      else if (f.kind === 'file' && f.name.endsWith('.wav')) wavs.push(`${dir}/${f.name}`)
+      else if (isDeadPart(f, now)) dead.push(`${dir}/${f.name}`)
     }
   }
   for (const speaker of new Set(jobs.map(j => j.speaker))) await walk(`${root}/phrases/${speaker}`)
-  return out
+  return { wavs, dead }
 }
 
 // Makes what is missing (all of it with `force`), then records which settings
 // they were made with (the stamp). `force` puts each new phrase over the old
 // one, so an engine that stops midway leaves the old ones to play. `resume`
 // goes on with a `force` cut short, when the settings are still the same.
-export async function generatePhrases($: EngineInterface, ctx: Ctx, force: boolean, resume = false): Promise<void> {
+// With no phrase there yet, every one is made now as with `force`: cut short,
+// it too goes on, and its phrases are known to match the settings.
+export async function generatePhrases($: EngineInterface, ctx: Ctx, remakeAll: boolean, resume = false): Promise<void> {
   if (ctx.rt.generating) return
   ctx.rt.generating = true
   try {
     const jobs = phraseJobs(ctx.cfg, ctx.root)
     const stamp = stampPath(ctx.root)
     const want = jobsStamp(jobs, ctx.cfg)
+    const force = remakeAll || (await phraseFiles($, ctx.root, jobs)).wavs.length === 0
     const before = resume ? await readProgress($, ctx.root) : null
     const from = before && before.remake === want ? before.done : 0
     let failed = from > 0 ? (before?.failed ?? 0) : 0
@@ -106,10 +112,9 @@ export async function generatePhrases($: EngineInterface, ctx: Ctx, force: boole
       }
       await note(i + 1)
     }
-    if (force && failed === 0) {
-      const named = new Set(jobs.map(j => j.path))
-      await removeFiles($, ctx.os, (await phraseWavs($, ctx.root, jobs)).filter(p => !named.has(p)))
-    }
+    const { wavs, dead } = await phraseFiles($, ctx.root, jobs)
+    const named = new Set(jobs.map(j => j.path))
+    await removeFiles($, ctx.os, [...dead, ...(force && failed === 0 ? wavs.filter(p => !named.has(p)) : [])])
     if (failed === 0 && (kept === 0 || keptCurrent)) await $.fs.write(stamp, want)
     await writeLog($, ctx, failed ? 'WARN' : 'INFO', 'phrases', `生成 ${made} 件 / 既存流用 ${kept} 件 / 失敗 ${failed} 件`)
   } finally {

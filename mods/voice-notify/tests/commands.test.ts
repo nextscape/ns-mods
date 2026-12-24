@@ -171,7 +171,7 @@ describe('voice-notify commands', () => {
     })
     await $.session.start({ surface: 'terminal', isInteractive: true, cwd: ROOT } as never)
     await settle(w)
-    expect(atFirst).toBe('{"done":0,"total":14}')
+    expect(JSON.parse(atFirst!)).toMatchObject({ done: 0, total: 14 })
   })
 
   test('setup force remakes every phrase; a failed run leaves no stamp', async ($, on) => {
@@ -197,6 +197,22 @@ describe('voice-notify commands', () => {
     await settle(w)
     expect(synths(w)).toHaveLength(4)
     expect(w.files.get(`${ROOT}/state/phrases-stamp`)).toBe(remake)
+  })
+
+  test('a first generation cut short is finished with its stamp, so doctor does not ask for force', async ($, on) => {
+    const jobs = phraseJobs(PHRASE_CFG, ROOT)
+    let at: string | undefined
+    const w: World = setup(on, {
+      now: 10_000_000,
+      run: argv => {
+        if (argv[0] === 'curl.exe' && argv[1] !== '--version') at = w.files.get(`${ROOT}/state/phrases-progress`)
+        return undefined
+      },
+    })
+    await run($, 'voice-notify', 'setup')
+    await settle(w)
+    // What the last phrase of the first run found on record: resumable.
+    expect(JSON.parse(at!)).toEqual({ done: 13, total: 14, remake: jobsStamp(jobs, PHRASE_CFG), failed: 0 })
   })
 
   test('doctor only reports: nothing is removed or synthesized', async ($, on) => {
@@ -260,14 +276,45 @@ describe('voice-notify commands', () => {
     expect(w.runs.findIndex(a => a[0] === 'curl')).toBeGreaterThan(did('bootstrap'))
   })
 
+  test('Linux: setup stops an engine service that keeps failing to start', async ($, on) => {
+    const w = setup(on, { os: 'linux', env: { HOME: '/home/u' }, files: { '/home/u/VOICEVOX/vv-engine/run': 'x' }, run: a => (a[2] === 'is-active' ? { exitCode: 3, stdout: 'activating\n' } : undefined) })
+    await run($, 'voice-notify', 'setup')
+    expect(w.runs).toContainEqual(['systemctl', '--user', 'stop', 'voice-notify-engine.service'])
+  })
+
+  test('macOS: doctor says when launchd no longer holds the job', async ($, on) => {
+    const app = '/Applications/VOICEVOX.app/Contents/Resources/vv-engine/run'
+    let gone = false
+    setup(on, { os: 'macos', env: { HOME: '/Users/u' }, files: { [app]: 'x' }, run: a => (gone && a[1] === 'print' ? { exitCode: 113 } : undefined) })
+    await run($, 'voice-notify', 'setup')
+    expect(await run($, 'voice-notify', 'doctor')).toMatch(/OK   ログオン時起動（launchd）/)
+    gone = true
+    expect(await run($, 'voice-notify', 'doctor')).toMatch(/注意 ログオン時起動の登録が launchd に無い/)
+  })
+
+  test('a finished generation deletes the part files of a killed one, not of a running one', async ($, on) => {
+    const dir = `${ROOT}/phrases/metan/stop/done`
+    const w = setup(on, { files: { [`${dir}/01.wav.old.part`]: 'x', [`${dir}/01.wav.new.part`]: 'x' }, now: 10_000_000 })
+    w.mtimes.set(`${dir}/01.wav.new.part`, 10_000_000)
+    await run($, 'voice-notify', 'setup')
+    await settle(w)
+    expect([w.files.has(`${dir}/01.wav.old.part`), w.files.has(`${dir}/01.wav.new.part`)]).toEqual([false, true])
+  })
+
   test('Linux: setup writes the unit and enables it; doctor reads it; remove disables and deletes it', async ($, on) => {
     const exe = '/home/u/VOICEVOX/vv-engine/run'
     const w = setup(on, { os: 'linux', env: { HOME: '/home/u' }, files: { [exe]: 'x' }, run: a => (a[2] === 'is-enabled' ? { stdout: 'enabled\n' } : undefined) })
     await run($, 'voice-notify', 'setup')
     const unit = '/home/u/.config/systemd/user/voice-notify-engine.service'
     expect(w.files.get(unit)).toBe(`WorkingDirectory=/home/u/VOICEVOX/vv-engine\nExecStart="${exe}" --port 50021\n`)
-    expect(w.runs).toContainEqual(['systemctl', '--user', 'enable', '--now', 'voice-notify-engine.service'])
-    expect(await run($, 'voice-notify', 'doctor')).toMatch(/OK   ログオン時起動（systemd）: enabled/)
+    expect(w.runs).toContainEqual(['systemctl', '--user', 'enable', 'voice-notify-engine.service'])
+    // Not started now: the engine of step 3 holds the port.
+    expect(w.runs.some(a => a[0] === 'systemctl' && (a.includes('--now') || a.includes('stop')))).toBe(false)
+    const doctor = await run($, 'voice-notify', 'doctor')
+    expect(doctor).toMatch(/OK   ログオン時起動（systemd）: enabled/)
+    expect(doctor).not.toMatch(/ログオン時起動の内容が/)
+    w.files.set(unit, 'ExecStart="/old/run"\n')
+    expect(await run($, 'voice-notify', 'doctor')).toMatch(/注意 ログオン時起動の内容が/)
     await run($, 'voice-notify', 'remove')
     expect(w.runs).toContainEqual(['systemctl', '--user', 'disable', '--now', 'voice-notify-engine.service'])
     expect(w.files.has(unit)).toBe(false)

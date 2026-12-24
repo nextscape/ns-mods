@@ -5,7 +5,9 @@ import {
   audioQueryUrl,
   cachePath,
   cacheToDrop,
+  SYNTH_TIMEOUT_MS,
   engineCandidates,
+  isDeadPart,
   hash16,
   parseVersion,
   startArgv,
@@ -68,6 +70,13 @@ describe('voicevox', () => {
     ]
     expect(cacheToDrop(entries, ROOT, 2)).toEqual([`${ROOT}/cache/a.wav`])
     expect(cacheToDrop(entries, ROOT, 5)).toEqual([])
+  })
+
+  test('isDeadPart: a part file older than any synthesis can take', () => {
+    const f = { name: 'x.wav.ab.part', kind: 'file', mtimeMs: 0 }
+    expect(isDeadPart(f, 2 * SYNTH_TIMEOUT_MS + 1)).toBe(true)
+    expect(isDeadPart(f, SYNTH_TIMEOUT_MS)).toBe(false)
+    expect(isDeadPart({ ...f, name: 'x.wav' }, 1e9)).toBe(false)
   })
 
   test('engineCandidates per OS', () => {

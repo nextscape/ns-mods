@@ -4,7 +4,7 @@
 > (turn finished, waiting for permission, subagent reports, errors). Long turns are summarized
 > into one spoken sentence by Claude Haiku inside the mod (`$.model.complete`): no separate API key,
 > nothing added to your conversation, but the call does use your plan or API key, and the reply text (the head and tail of a long one) is sent to Haiku.
-> Runs on Windows; macOS and Linux are experimental (covered by automated tests only). VOICEVOX and the Claude Code CLI 2.1.299 or later are required.
+> Runs on Windows; macOS and Linux are experimental (macOS tried once on a real machine; Linux covered by automated tests only). VOICEVOX and the Claude Code CLI 2.1.299 or later are required.
 > Install: `/plugin install voice-notify --marketplace nextscape/ns-mods`, open a new session, then run `/voice-notify setup`.
 > Voices: VOICEVOX:四国めたん, VOICEVOX:ずんだもん.
 
@@ -21,9 +21,9 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 
 | 項目 | 内容 |
 |---|---|
-| OS | Windows 10 / 11、macOS、Linux。**macOS・Linux は試験的な対応です**（自動テストのみで、実機では確かめていません） |
+| OS | Windows 10 / 11、macOS、Linux。**macOS・Linux は試験的な対応です**（macOS は 0.4.5 の導入・読み上げ・撤去を実機で一度確かめました。Linux は自動テストのみです） |
 | 音声合成 | [VOICEVOX](https://voicevox.hiroshiba.jp/)。同梱の ENGINE を使います。GUI は起動しません |
-| Claude Code | **CLI（ターミナル）だけ**。**2.1.299 以降**（それより前の版では mod が読み込まれません）。実際に使って確かめたのは 2.1.292（0.4.0 は 2.1.308 で検査とテストが通ることを確認）。デスクトップアプリの Code タブや VS Code 拡張では鳴りません（mod から外部コマンドを起動できるのが CLI だけのため） |
+| Claude Code | **CLI（ターミナル）だけ**。**2.1.299 以降**（それより前の版では mod が読み込まれません）。実際に使って確かめたのは、2.1.358（0.4.5、macOS）です。それより前の版の voice-notify は 2.1.292 で確かめました。デスクトップアプリの Code タブや VS Code 拡張では鳴りません（mod から外部コマンドを起動できるのが CLI だけのため） |
 | 再生 | Windows は標準の機能（SoundPlayer）。macOS は `afplay`。Linux は `pw-play`・`paplay`・`aplay` のどれか |
 | curl | 合成に使います。Windows 10 以降と macOS には標準で入っています |
 | 権限 | 管理者権限は不要です。すべてユーザー領域に収まります |
@@ -99,14 +99,14 @@ Claude Code のターン完了・許可待ち・サブエージェントの報�
 |---|---|
 | ターン完了 | 定型フレーズ（完了・確認待ち・失敗を判定して選ぶ）＋応答の要約。作業が30秒以下のターンは定型フレーズだけ。そのうち道具を1度も使わない返事は、確認待ち・失敗・裏の作業が終わった知らせのほかは黙ります |
 | サブエージェント完了 | 「〈説明〉が完了しました。〈報告の要約〉」を別の声で |
-| 許可待ち | 「〈ツール名〉の許可待ちです。」（ツール名は `notification.toolLabels` で言い換え。Bash は「コマンド実行」） |
+| 許可待ち | 「〈ツール名〉の許可待ちです。」（ツール名は `notification.toolLabels` で言い換え。Bash は「コマンド実行」。MCP のツールは「〈サーバー名〉の操作」） |
 | 入力待ち・API エラー・タスク完了・利用枠の自動再開など | 定型フレーズ。タスク完了はターンの作業中には読みません（タスク一覧の項目を完了にするたびに届くため。作業の結果はターンの終わりに読みます） |
 
 - サブエージェント・裏で動かしているコマンドや Monitor・一回きりの起床予約（ScheduleWakeup など）が残っているときのターン完了は、途中経過として扱い、「完了」とは言いません。`/loop` のような繰り返しの予約は数えません。
 - 裏の作業を残したまま次の依頼を出すと、その作業はそれ以降は数えません（開発サーバーのように動かし続けるコマンドで、以後のターンがすべて途中経過にならないように）。その依頼のターンで新しく始めた裏の作業は数えます。通知や起床予約で始まったターンは、前から残っている作業も数えます。
 - サブエージェントが動いている間の途中経過は、最終報告と声を分け、短く読みます。8秒以内に続いた途中経過は読みません（`subagent.debounceSeconds`）。
 - 要約が使えないとき（無効、失敗、時間切れ）は、応答の本文から1文を選んで読みます。コードブロック・表・URL は読みません。
-- 読む文は、ENGINE に渡す前に、`speech.readings` の語を読みに置き換え、日本語の文字と半角の文字の間の空白を詰めます（ENGINE は空白で間を置くので、「main に push 済み」が細切れになるため）。辞書の語は、書いた順に置き換えます。英数字で始まる・終わる語は、その側に英数字が続くときは置き換えません（`PREFIX` の中の `FIX`、`13件` の中の `3件`）。
+- 読む文は、ENGINE に渡す前に、`speech.readings` の語を読みに置き換え、日本語の文字と半角の文字の間の空白を詰めます（ENGINE は空白で間を置くので、「main に push 済み」が細切れになるため）。辞書の語は、書いた順に置き換えます。英数字で始まる・終わる語は、その側に英数字が続くときは置き換えません（`PREFIX` の中の `FIX`、`13件` の中の `3件`）。既定の語をやめるときは、読みを空文字 `""` にします。
 - 漢字1文字の語の読み違い（「行」を「くだり」、「値」を「ね」、「空」を「そら」など）は、`speech.readings` では直せません（「実行」「値段」「空気」まで置き換わるため）。`speech.aloneReadings` の語は、単独で使われているときだけ置き換えます。単独とは、前が漢字でも数字でもなく（「実行」「3行」は置き換えない）、後ろが文の終わり・漢字でもひらがなでもない文字・助詞（は・を・の・に・が・で・と・も・や・へ・だ・か・まで・より・ごと・だけ・など・から・しか・さえ・すら・こそ・ほど・なら・ずつ・そのもの）のときです（「行う」「空いて」「値する」は置き換えない）。長い語を先に見ます。読みを語そのものにした語（既定の `戻り値`・`返り値`・`しきい値`）は、その中の短い語（`値`）を置き換えないための印です。複合語は、読み違える漢字だけをひらがなにすると、ENGINE が残りを正しく読みます（`先頭行`→`先頭ぎょう`）。
 - 既定の `節`→`せつ` は、「思い当たる節がある」の「ふし」も「せつ」と読みます。困るときは `"節": ""` で止めてください。
 - ENGINE が応答しないときは、黙らずに短い定型フレーズだけを鳴らします。
@@ -136,7 +136,7 @@ JSON を書き間違えると通知が止まります。`/voice-notify doctor` �
 | 単独のときだけ読み違える語の読み | `speech.aloneReadings`（辞書。既定に `行`→`ぎょう`、`値`→`あたい`、`空`→`から`、`語`→`ご`、`節`→`せつ` と、`行数`→`ぎょう数`、`該当行`→`該当ぎょう` などがある。既定の語をやめるときは、読みを空文字 `""` にする） |
 | マイク使用中に黙る | `mute.whenMicInUse`（Windows だけ） |
 | サブエージェントの途中経過の間隔 | `subagent.debounceSeconds`（既定8秒） |
-| 許可待ちで読むツール名 | `notification.toolLabels` |
+| 許可待ちで読むツール名 | `notification.toolLabels`（「待ち」で終わる言い換えは、そのまま「〜待ちです。」と読む） |
 | 鳴らし始めの無音 | `playback.leadSilenceMs`（既定600。出力先がディスプレイの音声で頭が欠けるときに増やす。変えたら `/voice-notify setup force`） |
 | ホットキー | `hotKey`（Windows だけ。既定 `CTRL+ALT+M`。変えたら `/voice-notify setup` をもう一度実行する） |
 | VOICEVOX の場所 | `enginePath`（自動で見つからないときに ENGINE の `vv-engine/run`（Windows は `run.exe`）の絶対パスを書く） |
@@ -194,7 +194,7 @@ Claude Code（CLI）
 /plugin uninstall voice-notify
 ```
 
-- `remove` は、ログオン時の起動とホットキーを外します。起動中の VOICEVOX ENGINE は止めません（次のログオンからは起動しません）。Windows ではタスクマネージャーで `run.exe` を終了してください。
+- `remove` は、ログオン時の起動とホットキーを外します。ログオン時に起動した VOICEVOX ENGINE は、macOS・Linux では一緒に止まります。Windows では止まらないので、タスクマネージャーで `run.exe` を終了してください（次のログオンからは起動しません）。
 - 設定・フレーズ・ログも消すときは、`~/.claude/voice-notify/` を削除してください。
 - VOICEVOX 本体は残ります。Windows で不要なら `winget uninstall --id HiroshibaKazuyuki.VOICEVOX.CPU -e` で外します。
 

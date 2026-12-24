@@ -102,6 +102,12 @@ export function parseVersion(text: string): string | null {
   }
 }
 
+// A part file no synthesis is still writing: its process was killed (the
+// session closed), and nothing else would delete it.
+export function isDeadPart(f: { name: string; kind: string; mtimeMs: number }, now: number): boolean {
+  return f.kind === 'file' && f.name.endsWith('.part') && now - f.mtimeMs > 2 * SYNTH_TIMEOUT_MS
+}
+
 // The cached clips past the newest `max`. A cache hit cannot touch the file's
 // time ($.fs cannot rewrite binary), so the oldest made go first.
 export function cacheToDrop(entries: ReadonlyArray<{ name: string; kind: string; mtimeMs: number }>, root: string, max: number): string[] {

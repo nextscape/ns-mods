@@ -209,7 +209,14 @@ describe('decide', () => {
 
   test('permissionText and noticeKind', () => {
     expect(permissionText(C, 'Bash')).toBe('コマンド実行の許可待ちです。')
-    expect(permissionText(C, 'mcp__x__y')).toBe('mcp__x__yの許可待ちです。')
+    expect(permissionText(C, 'SomeTool')).toBe('SomeToolの許可待ちです。')
+    // An MCP tool is named by its server.
+    expect(permissionText(C, 'mcp__claude_ai_Microsoft_365__outlook_send_mail')).toBe('Microsoft 365の操作の許可待ちです。')
+    expect(permissionText(C, 'mcp__plugin_claude-platform_docs__get_doc')).toBe('claude platform docsの操作の許可待ちです。')
+    expect(permissionText(C, 'mcp__easel__chart')).toBe('easelの操作の許可待ちです。')
+    expect(permissionText({ ...C, notification: { toolLabels: { mcp__easel__chart: 'グラフ作成' } } }, 'mcp__easel__chart')).toBe('グラフ作成の許可待ちです。')
+    expect(permissionText(C, 'AskUserQuestion')).toBe('質問への回答待ちです。')
+    expect(permissionText(C, 'ExitPlanMode')).toBe('計画の承認待ちです。')
     expect(noticeKind('idle_prompt')).toBe('idle')
     expect(noticeKind('elicitation_dialog')).toBe('permission')
     expect(noticeKind('agent_needs_input')).toBe('permission')

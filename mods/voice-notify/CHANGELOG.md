@@ -1,5 +1,14 @@
 # voice-notify の変更履歴
 
+## 0.4.5 — 2026-12-24
+
+- 修正: Linux で、`/voice-notify setup` が起動した ENGINE に加えて systemd がもう1つ起動しようとし、失敗と再起動を繰り返すおそれがあった。登録だけを行い、次のログオンから起動するようにした。再起動の間隔も30秒空ける。
+- 変更: 許可待ちで、MCP のツールの長い内部名を読まず、「Microsoft 365の操作の許可待ちです」のようにサーバー名で読むようにした。質問（`AskUserQuestion`）は「質問への回答待ちです」、計画の確認（`ExitPlanMode`）は「計画の承認待ちです」と読む。`PowerShell` と `NotebookEdit` にも既定の言い換えを足した。
+- 追加: `/voice-notify doctor` が、今鳴らない理由（マイク使用中、`VOICE_NOTIFY_SUPPRESS`）、`speakers` に無い `speakerInterim`、launchd から外れた登録、ENGINE の場所やポートと合わなくなった登録（macOS・Linux）を知らせるようにした。
+- 修正: `speech.readings` の読みを空文字にすると、その語が消えて読まれなかった。`speech.aloneReadings` と同じく、置き換えないという意味にした。
+- 修正: 初回の定型フレーズの生成が途中で切れると、次のセッションが残りを作っても、`doctor` が要らない `setup force` を案内していた。
+- 修正: 合成の途中でセッションが終わると、書きかけの `.part` ファイルが `cache/` と `phrases/` に残り続けていた。
+
 ## 0.4.4 — 2026-12-24
 
 - 修正: macOS で `/voice-notify setup force` を実行すると、定型フレーズがすべて無くなることがあった。フレーズを作り始めた直後に launchd の登録をやり直し、動いている ENGINE を止めていた。登録を先に済ませ、ENGINE の応答を確かめてから作るようにした。登録の内容が同じなら、やり直さない。

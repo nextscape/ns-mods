@@ -47,7 +47,7 @@ export type World = {
   files: Map<string, string>
   mtimes: Map<string, number>
   runs: string[][]
-  fetches: Array<{ url: string; method: string; body?: string }>
+  fetches: Array<{ url: string; method: string; body?: unknown }>
   asks: Array<Record<string, unknown>>
   played: string[]
   // The most clips playing at once.

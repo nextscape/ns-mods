@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { USAGE, creditLine, doctorReport, hasKanaReading, parseCommand, voiceStatus } from '../hooks/setup'
+import { USAGE, creditLine, doctorReport, hasKanaReading, parseCommand, strayInterim, voiceStatus } from '../hooks/setup'
 import type { DoctorFacts } from '../hooks/setup'
 import { CFG } from './world'
 
@@ -16,6 +16,8 @@ const FACTS: DoctorFacts = {
   phrases: { total: 14, missing: 14, current: false, busy: false, progress: null },
   autostart: ['\n== 常駐まわり', '   OK   ログオン時起動（systemd）: enabled'],
   muted: false,
+  hushed: null,
+  strayVoice: null,
   legacy: 1,
   errors: [],
   credit: 'VOICEVOX:四国めたん',
@@ -69,6 +71,16 @@ describe('setup', () => {
     expect(out).toMatch(/OK   ログオン時起動（systemd）: enabled/)
     expect(out).toMatch(/注意 0\.2\.0 の残りがある（1 件）。\/voice-notify setup で消える/)
     expect(out).toMatch(/OK   直近200行にエラーなし\n\n== クレジット\n   OK   VOICEVOX:四国めたん$/)
+  })
+
+  test('doctorReport says why it is silent now, and an interim voice nobody defines', () => {
+    const out = doctorReport({ ...FACTS, hushed: 'マイク使用中 (Teams.exe)', strayVoice: 'zundamom' }).join('\n')
+    expect(out).toMatch(/注意 今は鳴らさない: マイク使用中 \(Teams\.exe\)/)
+    expect(out).toMatch(/注意 speakerInterim の「zundamom」が speakers に無い/)
+    expect(doctorReport(FACTS).join('\n')).not.toMatch(/今は鳴らさない|speakerInterim/)
+    expect(strayInterim({ ...CFG, speakerInterim: 'zundamom' })).toBe('zundamom')
+    expect(strayInterim({ ...CFG, speakerInterim: '' })).toBeNull()
+    expect(strayInterim(CFG)).toBeNull()
   })
 
   test('doctorReport names what is missing', () => {

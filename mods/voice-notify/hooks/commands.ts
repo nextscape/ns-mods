@@ -33,6 +33,7 @@ import {
   ok,
   parseCommand,
   step,
+  strayInterim,
   unknownArg,
   voiceStatus,
   warn,
@@ -136,18 +137,21 @@ async function doctor($: EngineInterface, ctx: Ctx): Promise<string[]> {
   const port = ctx.cfg.enginePort
   const curl = await run($, [ctx.os === 'windows' ? 'curl.exe' : 'curl', '--version'])
   const log = await $.fs.read(`${ctx.root}/notify.log`).catch(() => '')
+  const engine = await findEngine($, ctx.cfg, ctx.os)
   return doctorReport({
     pluginRoot: $.plugin.root,
     root: ctx.root,
     os: ctx.os,
     player: ctx.os === 'linux' ? await findLinuxPlayer($, ctx.rt) : null,
     curl: curl.exitCode === 0 ? (curl.stdout.split('\n')[0] ?? '').trim() : null,
-    engine: await findEngine($, ctx.cfg, ctx.os),
+    engine,
     port,
     version: await engineVersion($, port),
     phrases: await phraseState($, ctx),
-    autostart: await autostartStatus($, ctx),
+    autostart: await autostartStatus($, ctx, engine?.path ?? null),
     muted: await isMuted($, ctx.root),
+    hushed: await hushed($, ctx),
+    strayVoice: strayInterim(ctx.cfg),
     legacy: (await legacyFiles($, ctx.root)).length,
     errors: log.trimEnd().split('\n').slice(-200).filter(isErrorLine),
     credit: creditLine(ctx.cfg),
@@ -169,6 +173,13 @@ async function homeDir($: EngineInterface): Promise<string> {
 
 async function guiDomain($: EngineInterface): Promise<string> {
   return `gui/${(await run($, ['id', '-u'])).stdout.trim()}`
+}
+
+// The plist or the unit that starts the engine at `exe` (macOS, Linux).
+async function autostartFile($: EngineInterface, ctx: Ctx, exe: string): Promise<string> {
+  const values = { LABEL: LAUNCHD_LABEL, RUN: exe, DIR: exe.slice(0, exe.lastIndexOf('/')), PORT: String(ctx.cfg.enginePort) }
+  const [name, escape] = ctx.os === 'macos' ? (['macos/voice-notify-engine.plist', xml] as const) : (['linux/voice-notify-engine.service', systemdValue] as const)
+  return fillTemplate(await $.fs.read(`${$.plugin.root}/scripts/${name}`), values, escape)
 }
 
 // Registers the plist with launchd: bootstrap's failure, or null. A job
@@ -195,16 +206,20 @@ async function installAutostartAndHotkey($: EngineInterface, ctx: Ctx, engine: F
   if (ctx.os === 'windows') return [...out, ...(await installScript($, windowsInstallArgs(ctx.root, ctx.cfg.hotKey, engine.path)))]
   if (!engine.path) return [...out, ok('外部の ENGINE（Docker など）を使うので、ログオン時の起動は登録しません')]
   const home = await homeDir($)
-  const values = { LABEL: LAUNCHD_LABEL, RUN: engine.path, DIR: engine.path.slice(0, engine.path.lastIndexOf('/')), PORT: String(ctx.cfg.enginePort) }
+  const text = await autostartFile($, ctx, engine.path)
   if (ctx.os === 'macos') {
     const plist = plistPath(home)
-    const failed = await registerLaunchd($, plist, fillTemplate(await $.fs.read(`${$.plugin.root}/scripts/macos/voice-notify-engine.plist`), values, xml))
+    const failed = await registerLaunchd($, plist, text)
     out.push(failed === null ? ok(`launchd: ${plist}`) : ng(`launchctl bootstrap が失敗: ${failed}`))
   } else {
     const unit = unitPath(home)
-    await $.fs.write(unit, fillTemplate(await $.fs.read(`${$.plugin.root}/scripts/linux/voice-notify-engine.service`), values, systemdValue))
+    await $.fs.write(unit, text)
     await run($, ['systemctl', '--user', 'daemon-reload'])
-    const r = await run($, ['systemctl', '--user', 'enable', '--now', SYSTEMD_UNIT])
+    // From the next logon: an engine already answers here, and a second one
+    // could not take its port and would be restarted over and over. Until
+    // 0.4.4 setup did start one; it stops here if it is still at that.
+    if ((await run($, ['systemctl', '--user', 'is-active', SYSTEMD_UNIT])).stdout.trim() === 'activating') await run($, ['systemctl', '--user', 'stop', SYSTEMD_UNIT])
+    const r = await run($, ['systemctl', '--user', 'enable', SYSTEMD_UNIT])
     out.push(r.exitCode === 0 ? ok(`systemd: ${unit}`) : ng(`systemctl --user enable が失敗: ${r.stderr.trim()}`))
   }
   out.push(ok(`ホットキーは Windows だけです。ミュートは ${HINT.voice} を使ってください`))
@@ -228,16 +243,22 @@ async function removeAutostartAndHotkey($: EngineInterface, root: string, os: Os
   return out
 }
 
-async function autostartStatus($: EngineInterface, ctx: Ctx): Promise<string[]> {
+async function autostartStatus($: EngineInterface, ctx: Ctx, exe: string | null): Promise<string[]> {
   const out = [step('常駐まわり')]
   if (ctx.os === 'windows') return [...out, ...(await installScript($, ['-Action', 'status', '-VHome', winPath(ctx.root)]))]
   const home = await homeDir($)
   if (ctx.os === 'macos') {
     const plist = plistPath(home)
-    out.push((await $.fs.exists(plist)) ? ok(`ログオン時起動（launchd）: ${plist}`) : warn('ログオン時起動（launchd）なし'))
+    const loaded = (await run($, ['launchctl', 'print', `${await guiDomain($)}/${LAUNCHD_LABEL}`])).exitCode === 0
+    if (!(await $.fs.exists(plist))) out.push(warn('ログオン時起動（launchd）なし'))
+    else if (!loaded) out.push(warn(`ログオン時起動の登録が launchd に無い: ${plist}。${HINT.setup} で登録し直す`))
+    else out.push(ok(`ログオン時起動（launchd）: ${plist}`))
   } else {
     const r = await run($, ['systemctl', '--user', 'is-enabled', SYSTEMD_UNIT])
     out.push(r.exitCode === 0 ? ok(`ログオン時起動（systemd）: ${r.stdout.trim()}`) : warn('ログオン時起動（systemd）なし'))
   }
+  // One that starts an engine since moved, or on another port.
+  const now = await $.fs.read(ctx.os === 'macos' ? plistPath(home) : unitPath(home)).catch(() => null)
+  if (exe && now !== null && now !== (await autostartFile($, ctx, exe))) out.push(warn(`ログオン時起動の内容が、今の ENGINE の場所・ポートかこの版と違う。${HINT.setup} をもう一度実行する`))
   return out
 }

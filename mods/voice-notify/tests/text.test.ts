@@ -150,6 +150,10 @@ describe('text', () => {
 
   // What the engine says for each, checked against ENGINE 0.25.2: 未達 is
   // ひつじたち, 3件 is さんげん; the replacements are みたつ and さんけん.
+  test('convertReading: a word given an empty reading is left as it is', () => {
+    expect(convertReading('DONEです', { ...READING, readings: { DONE: '' } })).toBe('DONEです')
+  })
+
   test('convertReading: the shipped readings of words the engine misreads', () => {
     const cases: Array<[string, string]> = [
       ['目標は未達です。', '目標はみたつです。'],

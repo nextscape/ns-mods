@@ -78,6 +78,12 @@ export function voiceStatus(cfg: Config, os: Os, muted: boolean): string {
   ].join('\n')
 }
 
+// A speakerInterim that `speakers` does not define (a slip of the pen): the
+// final voice stands in for it. Left empty, that is what was asked for.
+export function strayInterim(cfg: Pick<Config, 'speakerInterim' | 'speakers'>): string | null {
+  return cfg.speakerInterim && !cfg.speakers[cfg.speakerInterim] ? cfg.speakerInterim : null
+}
+
 // The voice library's terms ask an app to credit it where it can be found
 // with a little looking. The credits of the speakers in use (speakers.*.credit);
 // a speaker without one is plain VOICEVOX.
@@ -104,6 +110,8 @@ export type DoctorFacts = {
   phrases: PhraseState
   autostart: string[] // the per-OS section on what starts at logon
   muted: boolean
+  hushed: string | null // why else it is silent now (a call, VOICE_NOTIFY_SUPPRESS)
+  strayVoice: string | null // strayInterim
   legacy: number // how many of 0.2.0's leftovers remain
   errors: string[] // the ERR lines among the last 200
   credit: string // creditLine
@@ -111,6 +119,7 @@ export type DoctorFacts = {
 
 export function doctorReport(f: DoctorFacts): string[] {
   const out = ['voice-notify 診断', `プラグイン: ${f.pluginRoot}`, `ホーム:     ${f.root}`, step('設定（config.json）'), ok(`${f.root}/config.json`)]
+  if (f.strayVoice) out.push(warn(`speakerInterim の「${f.strayVoice}」が speakers に無い。途中経過も最終の声で読む`))
   out.push(step('OS と再生'))
   if (f.os === 'linux') out.push(f.player ? ok(`Linux / 再生: ${f.player}`) : ng('Linux / 再生コマンドが見つからない（pw-play / paplay / aplay のどれかを入れる）'))
   else out.push(ok(`${OS_NAME[f.os]} / 再生: ${f.os === 'windows' ? 'SoundPlayer' : 'afplay'}`))
@@ -129,6 +138,7 @@ export function doctorReport(f: DoctorFacts): string[] {
   out.push(...f.autostart)
   out.push(step('状態'))
   out.push(ok(f.muted ? `手動ミュート中（${HINT.unmute} で解除）` : 'ミュートなし'))
+  if (f.hushed) out.push(warn(`今は鳴らさない: ${f.hushed}`))
   if (f.legacy) out.push(warn(`0.2.0 の残りがある（${f.legacy} 件）。${HINT.setup} で消える`))
   out.push(f.errors.length ? warn(`直近200行にエラー ${f.errors.length} 件。最後: ${logBody(f.errors.at(-1)!)}`) : ok('直近200行にエラーなし'))
   out.push(step('クレジット'), ok(f.credit))

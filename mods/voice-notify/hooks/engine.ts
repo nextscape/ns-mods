@@ -17,6 +17,7 @@ import {
   cachePath,
   cacheToDrop,
   engineCandidates,
+  isDeadPart,
   parseVersion,
   startArgv,
   synthArgv,
@@ -78,7 +79,10 @@ export async function synthFor($: EngineInterface, ctx: Ctx, role: Role, text: s
 
 export async function pruneCache($: EngineInterface, ctx: Ctx): Promise<void> {
   try {
-    await removeFiles($, ctx.os, cacheToDrop(await $.fs.list(`${ctx.root}/cache`), ctx.root, ctx.cfg.cacheMaxFiles))
+    const files = await $.fs.list(`${ctx.root}/cache`)
+    const now = await $.clock.now()
+    const dead = files.filter(f => isDeadPart(f, now)).map(f => `${ctx.root}/cache/${f.name}`)
+    await removeFiles($, ctx.os, [...cacheToDrop(files, ctx.root, ctx.cfg.cacheMaxFiles), ...dead])
   } catch {
     // No cache yet.
   }
