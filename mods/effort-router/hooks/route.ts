@@ -204,11 +204,13 @@ export function raise(base: Level, steps: number, errors: number, bumps: number)
 export function compact(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang: string, body: string) => {
+    .replace(/```[ \t]*([^\s`]*)[^\n`]*\n([\s\S]*?)```/g, (_, lang: string, body: string) => {
       const lines = body.split('\n').filter(Boolean).length
       return `[code${lang ? `: ${lang}` : ''} ${lines} lines]`
     })
-    .replace(/(?:^[ \t]*(?:at .+|File ".+", line \d+.*)\n?){3,}/gm, run => {
+    // A frame: a JavaScript `at …` line, or a Python `File "…", line N` line
+    // with the source line(s) Python prints under it, indented deeper.
+    .replace(/(?:^[ \t]*(?:at .+|File ".+", line \d+.*(?:\n[ \t]{4,}\S.*){0,2})\n?){3,}/gm, run => {
       const lines = run.split('\n').filter(Boolean).length
       return `[stack trace: ${lines} lines]\n`
     })
@@ -354,12 +356,13 @@ const FILLER =
   /選択肢|オプション|option|and|please|お願い|おねがい|いたします|致します|します|ください|下さい|進めて|すすめて|して|やって|実行|でいい|いい|です|案|番|目|で|を|に|は|と|も|の|よ|ね|[\s、,。.．!！&+・/／~〜]/gi
 
 // The offered options a reply picks ("2", "2で", "1と3でお願いします"), or
-// null when it is anything else or names a key that was not offered.
+// null when it is anything else or names a key that was not offered. "2はいい"
+// may turn the option down as well as pick it, so it is left to be judged.
 export function picked(text: string, options: readonly Option[]): Option[] | null {
   if (options.length === 0) return null
   const line = normalize(text).trim()
   const keys = [...line.matchAll(KEY)].map(found => found[1]!.toLowerCase())
-  if (keys.length === 0) return null
+  if (keys.length === 0 || /は(?:もう)?(?:いい|良い)/.test(line)) return null
   if (line.replace(KEY, '').replace(FILLER, '') !== '') return null
   const chosen = keys.map(key => options.find(one => one.key === key))
   if (chosen.some(one => one === undefined)) return null

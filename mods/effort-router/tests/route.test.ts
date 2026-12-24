@@ -76,6 +76,13 @@ describe('route', () => {
     expect(out).not.toContain('a.ts')
   })
 
+  test('a Python traceback and a fence with any info string become markers', () => {
+    const trace = ['Traceback (most recent call last):', '  File "a.py", line 1, in <module>', '    main()', '  File "b.py", line 2, in main', '    run()', '  File "c.py", line 3, in run', '    1 / 0', '    ~~^~~', 'ZeroDivisionError: division by zero'].join('\n')
+    expect(compact(trace)).toBe('Traceback (most recent call last):\n[stack trace: 7 lines]\nZeroDivisionError: division by zero')
+    expect(compact('```c++\nint a;\n```')).toBe('[code: c++ 1 lines]')
+    expect(compact('```ts title="a.ts"\r\nlet a\r\n```')).toBe('[code: ts 1 lines]')
+  })
+
   test('a long request keeps its head and tail and states its length', () => {
     const request = `${'あ'.repeat(700)}${'い'.repeat(300)}`
     const out = compose(request, null, [])
@@ -292,6 +299,9 @@ describe('route', () => {
     expect(picked('OK', options)).toBe(null)
     expect(picked('2で、テストも追加して', options)).toBe(null)
     expect(picked('2', [])).toBe(null)
+    // May as well decline it.
+    expect(picked('2はいいです', options)).toBe(null)
+    expect(picked('2でいいです', options)?.map(one => one.key)).toEqual(['2'])
   })
 
   test('an answer asks when it offers options or ends with a question', () => {

@@ -211,10 +211,11 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     // A subagent's own turn starts here too, naming its agentId (which older
     // engines' types leave out): not the main thread's, so not judged.
-    if ((e as { agentId?: string }).agentId !== undefined || e.text === '') return next(e)
+    if ((e as { agentId?: string }).agentId !== undefined) return next(e)
     // This turn's prompt is among those submitted; the ones after it wait
     // for their own turns.
-    const { origin, rest } = claim(e.text, submitted)
+    // A continuation ("") was not submitted.
+    const { origin, rest } = e.text === '' ? { origin: undefined, rest: submitted } : claim(e.text, submitted)
     submitted = rest
     if (!isOn) return next(e)
     // Before the first request names the model, ask the session for it.
@@ -228,7 +229,7 @@ export const register: Register = on => {
     const prev = await read($, prevTurn)
     // A turn not judged carries this on: the last level judged, unraised.
     const prevLevel = carried(prev)
-    const notice = noticeOf(e.text, origin)
+    const notice = e.text === '' ? 'continuation' : noticeOf(e.text, origin)
     if (manualNext) {
       // A notice runs as set too, and leaves the setting for the person's own
       // prompt: it is that prompt /effort was typed for.
@@ -385,7 +386,8 @@ export const register: Register = on => {
         tools: turn.tools,
         toolErrors: turn.toolErrors,
         durationMs: e.durationMs,
-        request: head(turn.request),
+        // A continuation keeps the request it continues for the next judgment.
+        request: turn.request === '' ? (prev?.request ?? '') : head(turn.request),
         answerTail: tail(e.answer),
         options,
         asks: asksOf(e.answer, options),

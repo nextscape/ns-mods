@@ -238,6 +238,17 @@ describe('effort-router', () => {
     expect(seen.status.at(-1)).toBe('high (continuation, kept)')
   })
 
+  test('a continuation with no text keeps the level, and the request it continues', async ($, on) => {
+    const seen = world(on, [label('low'), label('high')])
+    await turn($, LONG)
+    await turn($, '')
+    expect(seen.sent).toEqual(['low', 'low'])
+    expect(seen.status.at(-1)).toBe('low (continuation, kept)')
+    await turn($, LONG)
+    expect(seen.inputs.length).toBe(2)
+    expect(seen.inputs[1]).toContain(`[prev_request] ${LONG}`)
+  })
+
   test("the person's own prompt is judged, whatever it starts with", async ($, on) => {
     const seen = world(on, [label('medium'), label('high')])
     await turn($, LONG)
